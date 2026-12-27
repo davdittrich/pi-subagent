@@ -250,6 +250,15 @@ process that resolves to no model, level or skill sends no setup command. After
 a setup command that changed the model or level, the server reads `get_state`
 again, because pi can lower the level when the model changes.
 
+An extension can also change the model or the level in a turn. The result names
+those that pi has when the turn ends. So the server keeps the whole state that
+it reads after a handled prompt. After a normal run it reads `get_state` again
+only if an assistant message names another model than the known one, or if pi
+sent `thinking_level_changed`. The model behind a virtual model is always another
+one, so such a session reads it after each turn. pi sends no event when only the
+model changes. If an extension does that after the last message of a run, the
+next turn shows it.
+
 The rule in step 7 keeps unclear states out of the pool. It costs one restart of
 about 0.2 s after a rare failure.
 
@@ -352,7 +361,10 @@ digit at both ends. Step 3 then compares the full ID.
 * Sum `usage` over the assistant messages of the turn. Tokens that pi spends on
   compaction or cache warming, or that a tool spends on its own model calls, are
   not included.
-* Keep the last 64 KiB of stderr for error messages.
+* Keep the last 64 KiB of stderr for error messages. Keep twice as much raw
+  output, redact it, and drop its first half if it was cut there. The rest of a
+  key at that cut is then never returned. Output that consists mostly of keys
+  can lose more than its first half.
 
 ### Extension dialogs
 
@@ -436,6 +448,11 @@ The codes are those of `qwen-subagent`, with `pi_missing` for `qwen_missing`.
 | Reply fails `json_schema` | `schema_mismatch` |
 | Cancel by the client, server shutdown, malformed `pi_cmd` | `protocol_error` |
 | Model server unreachable, prompt rejected by pi, pi exit, oversized record or reply, other failures | `protocol_error` |
+
+The MCP SDK checks the types of the arguments before `pi_run` sees them. A missing
+`prompt` or an argument of the wrong type, such as `read_only: "yes"`, thus gives
+no error object. The result has `isError` and the plain text
+`MCP error -32602: Input validation error: …`, as in the sibling.
 
 `timeout`, a model error and a pi exit also return the partial text. `usage`
 holds the sum so far, or `null` if no message finished.
@@ -754,7 +771,7 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
    TurnResult
      end              settled | rejected | unsettled | exited | too_large
      aborted, handled booleans
-     sessionId        differs from the State if a command moved pi
+     state            State after the turn; another sessionId if a command moved pi
      text             messages that ended with stop, length or toolUse, joined by a
                       blank line
      lastText         last of these messages, for the json_schema check

@@ -1,9 +1,10 @@
 // PiProcess against tests/fake-pi.mjs, with short limits. Cases that the installed pi can show are in pi.real.test.ts.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { fakePiCmd, withTmpDir } from "./mcp-helper.js";
+import { alive, fakePiCmd, sleep, withTmpDir } from "./mcp-helper.js";
 import type { Failure } from "../src/routing.js";
 import { start, type Limits, type PiProcess, type ProgressInfo, type State, type TurnResult } from "../src/rpc.js";
 
@@ -75,15 +76,6 @@ async function abortedTurn(pi: PiProcess, prompt: string, afterMs?: number): Pro
   });
   return { result, ms: Date.now() - abortedAt };
 }
-
-const isGone = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return false;
-  } catch {
-    return true;
-  }
-};
 
 const USAGE = {
   input: 10,
@@ -158,6 +150,21 @@ describe("start and exit", { concurrency: true }, () => {
     assert.match(output, /^word word .* end$/);
   });
 
+  // The second case holds so many keys that the redaction makes the raw output shorter than 64 KiB.
+  for (const [name, output, expected] of [
+    ["at the cut", '"x".repeat(1000) + key + " word".repeat(13100)', /^word .* word$/],
+    ["many times", '(key + " ").repeat(2000) + "end"', /^/],
+  ] as const) {
+    it(`leaves no part of a key with spaces that pi prints ${name}`, async () => {
+      const key = `BEGIN${" part".repeat(40)} END`;
+      process.env.RPC_TEST_KEY = key;
+      const script = `const key = process.env.RPC_TEST_KEY; process.stderr.write(${output})`;
+      const { output: kept } = await start([process.execPath, "-e", script], [], "/").exited;
+      assert.match(kept, expected);
+      assert.doesNotMatch(kept, /BEGIN|part|END/);
+    });
+  }
+
   it("names the dialog that an extension opened during the start", () =>
     withFake({ env: { FAKE_PI: "start_dialog" } }, async ({ pi }) => {
       const failure = await pi.setup({});
@@ -173,14 +180,14 @@ describe("start and exit", { concurrency: true }, () => {
       await Promise.all([pi.stop(), pi.stop()]);
       const ms = Date.now() - begin;
       assert.ok(ms >= 300 && ms < 1500, `took ${ms} ms`);
-      assert.ok(isGone(pi.pid!));
+      assert.ok(!alive(pi.pid!));
       assert.equal((await pi.exited).code, null);
     }));
 
   it("sends a second SIGTERM before SIGKILL", async () => {
     const script = 'let n = 0; process.on("SIGTERM", () => ++n === 2 && process.exit(42)); console.log("up"); setInterval(() => {}, 1000)';
     const pi = start([process.execPath, "-e", script], [], "/", { termMs: 200, killMs: 5000 });
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await sleep(500);
     await pi.stop();
     assert.equal((await pi.exited).code, 42);
   });
@@ -224,6 +231,25 @@ describe("setup", { concurrency: true }, () => {
       assert.match(failure.text, /"abc".*"abc-1"/);
     }));
 
+  // An endless walk would block this process too, so another one runs it.
+  it("ends the walk over entries that name each other as parent", () => {
+    const data = {
+      model: { provider: "p", id: "m" },
+      sessionId: "s",
+      entries: [{ id: "a", parentId: "b" }, { id: "b", parentId: "a" }],
+      leafId: "a",
+      models: [],
+    };
+    const fake = `process.stdin.on("data", (d) => console.log(JSON.stringify({ type: "response", id: JSON.parse(d).id, success: true, data: ${JSON.stringify(data)} })))`;
+    const script = `import { start } from ${JSON.stringify(new URL("../src/rpc.ts", import.meta.url).href)};
+      const pi = start([process.execPath, "-e", ${JSON.stringify(fake)}], [], "/");
+      console.log((await pi.setup({ sessionId: "s" })).text);
+      await pi.stop();`;
+    const args = ["--import", import.meta.resolve("tsx"), "--input-type=module", "-e", script];
+    const { stdout, stderr } = spawnSync(process.execPath, args, { encoding: "utf8", timeout: 5000 });
+    assert.match(stdout, /^The model of this session is not available/, `no answer within 5 s: ${stderr}`);
+  });
+
   it("lists the live models if pi has none selected", () =>
     withFake({ env: { FAKE_PI: "no_model" } }, async ({ pi }) => {
       assert.deepEqual(await pi.setup({}), {
@@ -248,9 +274,9 @@ describe("setup", { concurrency: true }, () => {
     }));
 
   it("reports an answer without the expected data as a value", async () => {
-    const script = 'process.stdin.once("data", (d) => console.log(JSON.stringify({ type: "response", id: JSON.parse(d).id, success: true, data: { model: { provider: "p", id: "m" }, sessionId: "s" } })))';
-    // get_entries gets no answer that can be used, because the script answers once more with the same data.
-    const pi = start([process.execPath, "-e", script.replace("once", "on")], [], "/");
+    const script = 'process.stdin.on("data", (d) => console.log(JSON.stringify({ type: "response", id: JSON.parse(d).id, success: true, data: { model: { provider: "p", id: "m" }, sessionId: "s" } })))';
+    // The script answers get_entries with the data of get_state, which has no entries.
+    const pi = start([process.execPath, "-e", script], [], "/");
     const failure = await pi.setup({ sessionId: "s" });
     assert.ok("kind" in failure);
     assert.equal(failure.kind, "command");
@@ -268,7 +294,7 @@ describe("turn", { concurrency: true }, () => {
         end: "settled",
         aborted: false,
         handled: false,
-        sessionId: state.sessionId,
+        state,
         text: "fake reply",
         lastText: "fake reply",
         partial: "",
@@ -364,8 +390,8 @@ describe("turn", { concurrency: true }, () => {
       const { sessionId } = await setUp(pi);
       const result = await turn(pi, "[[fake:moved]]");
       assert.equal(result.end, "settled");
-      assert.match(result.sessionId, /./);
-      assert.notEqual(result.sessionId, sessionId);
+      assert.match(result.state.sessionId, /./);
+      assert.notEqual(result.state.sessionId, sessionId);
     }));
 
   it("reports a rejected prompt", async () => {

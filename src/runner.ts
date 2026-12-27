@@ -4,7 +4,7 @@ import {
   checkJsonReply,
   classifyError,
   DEPTH_HINT,
-  ERROR_HINTS,
+  failed,
   parseCount,
   parsePiCmd,
   piArgs,
@@ -202,7 +202,7 @@ export class PiRunner {
 
       session.stamp = stampOf(file);
       if (session.stamp === null) this.sessions.delete(sessionId);
-      keep = turn.end === "settled" && turn.sessionId === sessionId && session.stamp !== null;
+      keep = turn.end === "settled" && turn.state.sessionId === sessionId && session.stamp !== null;
       return this.judge(call, state, turn, session.stamp === null ? null : sessionId);
     } catch (err) {
       // Only raceAbort rejects: the call ended before its prompt was sent.
@@ -290,8 +290,8 @@ export class PiRunner {
     const { usage, failure } = turn;
     const report = turnReport(turn, req.verbose);
     const warnings = [...state.warnings, ...(report.warnings ?? [])];
-    if (turn.sessionId !== state.sessionId) {
-      warnings.push(`The prompt moved pi to the session ${turn.sessionId}. This session continues without that change.`);
+    if (turn.state.sessionId !== state.sessionId) {
+      warnings.push(`The prompt moved pi to the session ${turn.state.sessionId}. This session continues without that change.`);
     }
     const extra = { session_id, usage, ...report, ...(warnings.length > 0 && { warnings }) };
     const partial = [turn.text, turn.partial].filter(Boolean).join("\n\n");
@@ -316,8 +316,8 @@ export class PiRunner {
       ok: true,
       data: {
         ...extra,
-        model: state.model,
-        thought_level: state.thinkingLevel,
+        model: turn.state.model,
+        thought_level: turn.state.thinkingLevel,
         auth_method: "configured",
         response: turn.text,
         tool_calls_count: turn.toolCount,
@@ -346,11 +346,6 @@ export class PiRunner {
       ? failed("timeout", `pi_run timed out after ${call.req.timeoutMs} ms.`, extra)
       : failed("protocol_error", "The client cancelled pi_run.", extra);
   }
-}
-
-function failed(error_code: ErrorCode, message: string, extra: Partial<PiRunError> = {}): PiRunResult {
-  const error = { error_code, message, hint: ERROR_HINTS[error_code], session_id: null, usage: null, duration_ms: 0 };
-  return { ok: false, error: { ...error, ...extra } };
 }
 
 async function raceAbort<T>(signal: AbortSignal, promise: Promise<T>): Promise<T> {

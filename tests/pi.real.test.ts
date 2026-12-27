@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { parseToolJson, withMcpClient, withTmpDir } from "./mcp-helper.js";
+import { alive, parseToolJson, sleep, until, withMcpClient, withTmpDir } from "./mcp-helper.js";
 // @ts-expect-error plain .mjs without types
 import { startMock } from "./mock-openai.mjs";
 
@@ -44,6 +44,9 @@ const EXTENSION = `export default function (pi) {
     execute: async () => ({ content: [{ type: "text", text: "done" }], details: undefined, terminate: true }) });
   pi.registerCommand("indep", { description: "starts a run", handler: async () => { pi.sendUserMessage("from the command"); } });
   pi.registerCommand("fresh", { description: "new session", handler: async (_args, ctx) => { await ctx.newSession(); } });
+  const swap = async (ctx) => { await pi.setModel(ctx.modelRegistry.find("mock", "think-model")); pi.setThinkingLevel("high"); };
+  pi.registerCommand("swap", { description: "changes the model", handler: async (_args, ctx) => swap(ctx) });
+  pi.on("tool_execution_end", async (event, ctx) => { if (event.toolName === "read") await swap(ctx); });
 }
 `;
 
@@ -89,25 +92,6 @@ interface World {
 }
 
 const lines = (file: string): string[] => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean) : []);
-
-function alive(pid: number): boolean {
-  try {
-    // A zombie has ended: only its parent has not collected it yet.
-    return !/^\d+ \(.*\) Z/s.test(fs.readFileSync(`/proc/${pid}/stat`, "utf8"));
-  } catch {
-    return false;
-  }
-}
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-async function until(what: string, check: () => boolean, ms = 10_000): Promise<void> {
-  const end = Date.now() + ms;
-  while (!check()) {
-    assert.ok(Date.now() < end, `${what} did not happen within ${ms} ms`);
-    await sleep(20);
-  }
-}
 
 async function inWorld(
   opts: { settings?: Record<string, unknown>; onRequest?: (r: MockRequest) => unknown },
@@ -182,7 +166,7 @@ async function whileRunning(running: Promise<unknown>, what: string, check: () =
     (r) => (ended = JSON.stringify(r)),
     (e) => (ended = String(e)),
   );
-  await until(what, () => check() || ended !== undefined);
+  await until(what, () => check() || ended !== undefined, 10_000);
   assert.ok(check(), `the call ended before ${what}: ${ended}`);
 }
 
@@ -412,7 +396,7 @@ describe("pi_run against the real pi", { skip, concurrency: 4 }, () => {
         w.agentFile("settings.json", { defaultProvider: "mock", defaultModel: "mock-model", defaultTools: ["read"] });
         const { session_id } = await offered({});
         process.kill(w.starts().at(-1)!.pid);
-        await until("the end of pi", () => !alive(w.starts().at(-1)!.pid));
+        await until("the end of pi", () => !alive(w.starts().at(-1)!.pid), 10_000);
         assert.deepEqual((await offered({ session_id })).tools, ["read"]);
       }),
     ));
@@ -493,7 +477,7 @@ describe("pi_run against the real pi", { skip, concurrency: 4 }, () => {
         w,
         async (client) => {
           const { session_id } = await ok(client, w, { prompt: "remember MARKER_ONE" });
-          await until("the idle stop", () => !alive(w.starts()[0]!.pid));
+          await until("the idle stop", () => !alive(w.starts()[0]!.pid), 10_000);
           const after = await ok(client, w, { prompt: "two", session_id });
           assert.equal(after.session_id, session_id);
           assert.equal(w.starts().length, 2);
@@ -573,7 +557,7 @@ describe("pi_run against the real pi", { skip, concurrency: 4 }, () => {
         assert.equal(w.mock.requests[1]!.closed, false);
         abort.abort();
         await assert.rejects(running);
-        await until("the end of the model request", () => w.mock.requests[1]!.closed);
+        await until("the end of the model request", () => w.mock.requests[1]!.closed, 10_000);
         // The server can still be finishing the cancelled turn.
         let next = await call(client, w, { prompt: "three", session_id });
         for (let i = 0; i < 100 && next.result.error_code === "session_busy"; i++) {
@@ -721,6 +705,30 @@ describe("pi_run against the real pi", { skip, concurrency: 4 }, () => {
         assert.equal(w.mock.requests.length, 1);
       }),
     ));
+
+  for (const [what, prompt] of [
+    ["a command", "/swap"],
+    ["an event handler", "[[mock:read]]"],
+  ] as const) {
+    it(`reports the model and the level that ${what} of an extension sets, also in the next call`, TEST, () =>
+      inWorld({}, (w) =>
+        connect(w, async (client) => {
+          w.agentFile("extensions/probe.ts", EXTENSION);
+          const { session_id, model } = await ok(client, w, { prompt: "one" });
+          assert.equal(model, "mock/mock-model");
+          for (const next of [prompt, "three"]) {
+            const result = await ok(client, w, { prompt: next, session_id });
+            assert.equal(result.model, "mock/think-model", next);
+            assert.equal(result.thought_level, "high", next);
+          }
+          assert.equal(w.mock.requests.at(-1)!.body.model, "think-model");
+          // The rollback of a refused call returns to them too.
+          await fails(client, w, { prompt: "four", session_id, model: "mock/think-b", thought_level: "xhigh" }, "invalid_request");
+          const last = await ok(client, w, { prompt: "five", session_id });
+          assert.deepEqual([last.model, last.thought_level], ["mock/think-model", "high"]);
+        }),
+      ));
+  }
 
   // Loop
 

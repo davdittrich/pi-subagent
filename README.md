@@ -176,7 +176,8 @@ A missing key, a model that pi does not list, or an ambiguous name gives
 `model_not_found`. The message lists the live models.
 
 `thought_level` sets the thinking level from this turn on. A model without
-thinking reports `off`. Without `thought_level`, pi's own default applies.
+thinking reports `off`. Without `thought_level`, a new session uses pi's own
+default, and a follow-up keeps the level of its session.
 
 ## Sessions
 
@@ -258,6 +259,11 @@ The codes are those of qwen-subagent, with `pi_missing` in place of `qwen_missin
 | A cancel by the client, a server shutdown, or a malformed `pi_cmd` | `protocol_error` |
 | The model server is unreachable, pi rejects the prompt, pi exits, a record or reply is too large, or another failure | `protocol_error` |
 
+The MCP SDK checks the types of the arguments before `pi_run` sees them. A missing
+`prompt` or an argument of the wrong type, such as `read_only: "yes"`, thus gives
+no error object. The result has `isError` and the plain text
+`MCP error -32602: Input validation error: …`, as in qwen-subagent.
+
 A `timeout`, a model error or a pi exit also returns the partial text. `usage`
 holds the sum so far, or `null` if no message finished.
 
@@ -277,7 +283,7 @@ sets the options, so the environment variable is the only way to set one.
 | `pi_cmd` | `PI_SUBAGENT_PI_CMD` | `["pi"]` | JSON array: the command that starts pi. The server adds its flags. A wrapper script must use `exec`, so that signals reach pi. |
 | `idle_processes` | `PI_SUBAGENT_IDLE_PROCESSES` | `1` | Idle pi processes to keep per MCP server. An integer from 0. |
 | `idle_ms` | `PI_SUBAGENT_IDLE_MS` | `600000` | Time until an idle process stops. An integer from 1 to 2147483647. |
-| `review_skill` | `PI_SUBAGENT_REVIEW_SKILL` | none | Skill for `review` calls that name none. It applies only to a call with `task_type: review`, not to later turns. |
+| `review_skill` | `PI_SUBAGENT_REVIEW_SKILL` | none | Skill for `review` calls that name none. |
 | `log_file` | `PI_SUBAGENT_LOG_FILE` | none | JSON-lines log of starts, stops, durations and error codes. It never holds prompts. |
 
 ## Differences from qwen_run
@@ -291,7 +297,7 @@ sets the options, so the environment variable is the only way to set one.
 | `cwd` | Must exist. |
 | `session_id` | Stricter format. `null` in the result if pi stored no session. |
 | Redaction | Also applies to `response`, `partial_response` and `structured_output`. These can then differ from the checked JSON. |
-| Error 429 | pi retries 3 times first. The sibling turns retries off. |
+| Error 429 | pi retries 3 times first. `qwen_run` turns retries off. |
 | Unknown skill | Error `invalid_request` instead of a reply. |
 | Default thinking level | pi's own, not one per task type. |
 | `usage` | pi's field names: `input`, `output`, `cacheRead`, `cacheWrite`, `totalTokens`, `cost`, and at times `reasoning` and `cacheWrite1h`. |

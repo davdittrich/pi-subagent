@@ -14,7 +14,7 @@ export const fakePiPath = path.join(repoRoot, "tests", "fake-pi.mjs");
 export const fakePiCmd = (): string[] => [process.execPath, fakePiPath];
 
 // The developer's environment is copied without its settings and credentials, so no test depends on the machine.
-// The server starts the fake pi, unless a test sets PI_SUBAGENT_PI_CMD to "" for the installed one.
+// The server starts the fake pi, unless a test sets its own PI_SUBAGENT_PI_CMD, as the tests of the installed pi do.
 export async function withMcpClient<T>(
   extraEnv: Record<string, string>,
   fn: (client: Client, transport: StdioClientTransport) => Promise<T>,
@@ -48,6 +48,25 @@ export function parseToolJson(
   const content = res.content as Array<{ type: string; text: string }>;
   assert.ok(Array.isArray(content) && content.length > 0);
   return JSON.parse(content[0]!.text) as Record<string, unknown>;
+}
+
+export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export function alive(pid: number): boolean {
+  try {
+    // A zombie has ended: only its parent has not collected it yet.
+    return !/^\d+ \(.*\) Z/s.test(fs.readFileSync(`/proc/${pid}/stat`, "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+export async function until(what: string, check: () => boolean, ms = 5000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!check()) {
+    assert.ok(Date.now() < end, `${what} did not happen within ${ms} ms`);
+    await sleep(10);
+  }
 }
 
 // A fresh temp directory for fn, removed when fn settles.
