@@ -1,0 +1,479 @@
+// PiProcess against tests/fake-pi.mjs, with short limits. Cases that the installed pi can show are in pi.real.test.ts.
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fakePiCmd, withTmpDir } from "./mcp-helper.js";
+import type { Failure } from "../src/routing.js";
+import { start, type Limits, type PiProcess, type ProgressInfo, type State, type TurnResult } from "../src/rpc.js";
+
+const LIMITS: Limits = { commandMs: 5000, settleMs: 300, termMs: 200, killMs: 100 };
+
+interface Fake {
+  pi: PiProcess;
+  dir: string;
+  /** The records that the fake got on stdin. */
+  commands: () => Array<Record<string, unknown>>;
+}
+
+// `env` runs the fake with its controls, so parallel tests do not share process.env.
+async function withFake<T>(
+  opts: { env?: Record<string, string>; args?: string[]; limits?: Partial<Limits> },
+  fn: (fake: Fake) => Promise<T>,
+): Promise<T> {
+  return withTmpDir("pi-rpc-", async (dir) => {
+    const logFile = path.join(dir, "log");
+    const env = Object.entries({ FAKE_PI_LOG: logFile, FAKE_PI_SESSIONS: dir, ...opts.env }).map(([k, v]) => `${k}=${v}`);
+    const pi = start(["env", ...env, ...fakePiCmd()], opts.args ?? [], dir, { ...LIMITS, ...opts.limits });
+    const commands = () =>
+      fs
+        .readFileSync(logFile, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => (JSON.parse(line) as { command?: Record<string, unknown> }).command)
+        .filter((command) => command !== undefined);
+    try {
+      return await fn({ pi, dir, commands });
+    } finally {
+      await pi.stop();
+    }
+  });
+}
+
+function assertState(state: State | Failure): asserts state is State {
+  assert.ok(!("kind" in state), JSON.stringify(state));
+}
+
+async function setUp(pi: PiProcess): Promise<State> {
+  const state = await pi.setup({});
+  assertState(state);
+  return state;
+}
+
+const turn = (pi: PiProcess, prompt: string, signal = new AbortController().signal): Promise<TurnResult> =>
+  pi.turn(prompt, { signal });
+
+/** Runs one turn in a new process. */
+const oneTurn = (prompt: string): Promise<TurnResult> =>
+  withFake({}, async ({ pi }) => {
+    await setUp(pi);
+    return turn(pi, prompt);
+  });
+
+/** Starts a turn and aborts it once its text streams, or after `afterMs`. */
+async function abortedTurn(pi: PiProcess, prompt: string, afterMs?: number): Promise<{ result: TurnResult; ms: number }> {
+  const controller = new AbortController();
+  let abortedAt = 0;
+  const abort = () => {
+    abortedAt ||= Date.now();
+    controller.abort();
+  };
+  if (afterMs !== undefined) setTimeout(abort, afterMs);
+  const result = await pi.turn(prompt, {
+    signal: controller.signal,
+    onProgress: afterMs === undefined ? abort : undefined,
+  });
+  return { result, ms: Date.now() - abortedAt };
+}
+
+const isGone = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch {
+    return true;
+  }
+};
+
+const USAGE = {
+  input: 10,
+  output: 5,
+  cacheRead: 0,
+  cacheWrite: 0,
+  totalTokens: 15,
+  cost: { input: 0.25, output: 0.5, cacheRead: 0, cacheWrite: 0, total: 0.75 },
+};
+const USAGE_TWICE = {
+  input: 20,
+  output: 10,
+  cacheRead: 0,
+  cacheWrite: 0,
+  totalTokens: 30,
+  cost: { input: 0.5, output: 1, cacheRead: 0, cacheWrite: 0, total: 1.5 },
+};
+
+describe("start and exit", { concurrency: true }, () => {
+  it("gives pi the loop guard and no variable of the plugin that started the server", async () => {
+    process.env.CLAUDE_PLUGIN_ROOT = "/x";
+    process.env.CLAUDE_PLUGIN_DATA = "/y";
+    const script =
+      'console.error(process.env.PI_SUBAGENT_DEPTH, Object.keys(process.env).filter((k) => k.startsWith("CLAUDE_PLUGIN_")).length, !!process.env.PATH)';
+    const pi = start([process.execPath, "-e", script], [], "/");
+    delete process.env.CLAUDE_PLUGIN_ROOT;
+    delete process.env.CLAUDE_PLUGIN_DATA;
+    assert.deepEqual(await pi.exited, { error: null, code: 0, output: "1 0 true" });
+  });
+
+  for (const [name, exe, code] of [
+    ["is missing", "/nonexistent/pi", "ENOENT"],
+    ["lies below a file", "/etc/passwd/pi", "ENOTDIR"],
+  ] as const) {
+    it(`reports a pi command that ${name} as a value`, async () => {
+      const pi = start([exe], [], "/");
+      const failure = await pi.setup({});
+      assert.ok("kind" in failure);
+      assert.equal(failure.kind, "spawn");
+      assert.match(failure.text, new RegExp(code));
+      assert.equal((await pi.exited).error?.code, code);
+      await pi.stop();
+    });
+  }
+
+  it("reports the exit although a child of pi keeps the pipes open", async () => {
+    const pi = start(["sh", "-c", "echo last words; sleep 4 & exit 7"], [], "/");
+    const begin = Date.now();
+    assert.deepEqual(await pi.exited, { error: null, code: 7, output: "last words" });
+    assert.ok(Date.now() - begin < 2000, `took ${Date.now() - begin} ms`);
+  });
+
+  it("maps an exit during the start to an exit failure with pi's output", async () => {
+    const pi = start(["sh", "-c", "echo broken extension >&2; exit 3"], [], "/");
+    assert.deepEqual(await pi.setup({}), { kind: "exit", text: "pi exited with code 3: broken extension" });
+  });
+
+  for (const [stream, message] of [
+    ["1", "Session found in different project: /elsewhere"],
+    ["2", "No session found matching 'abc'"],
+  ] as const) {
+    it(`recognizes the session error on stream ${stream}`, async () => {
+      const pi = start(["sh", "-c", `printf %s "noise\n${message}" >&${stream}; exit 1`], [], "/");
+      assert.deepEqual(await pi.setup({}), { kind: "session", text: message });
+    });
+  }
+
+  it("keeps the last 64 KiB of the output and drops the word at the cut", async () => {
+    const script = 'console.error("k".repeat(1000) + " " + "word ".repeat(14000) + "end")';
+    const { output } = await start([process.execPath, "-e", script], [], "/").exited;
+    assert.ok(output.length > 65_000 && output.length <= 65_536, String(output.length));
+    assert.match(output, /^word word .* end$/);
+  });
+
+  it("names the dialog that an extension opened during the start", () =>
+    withFake({ env: { FAKE_PI: "start_dialog" } }, async ({ pi }) => {
+      const failure = await pi.setup({});
+      assert.ok("kind" in failure);
+      assert.equal(failure.kind, "dialog");
+      assert.match(failure.text, /"Fake start question\?".*code 0/);
+    }));
+
+  it("ends a pi that ignores SIGTERM, and stop can be called twice", () =>
+    withFake({ env: { FAKE_PI: "ignore_term" } }, async ({ pi }) => {
+      await setUp(pi);
+      const begin = Date.now();
+      await Promise.all([pi.stop(), pi.stop()]);
+      const ms = Date.now() - begin;
+      assert.ok(ms >= 300 && ms < 1500, `took ${ms} ms`);
+      assert.ok(isGone(pi.pid!));
+      assert.equal((await pi.exited).code, null);
+    }));
+
+  it("sends a second SIGTERM before SIGKILL", async () => {
+    const script = 'let n = 0; process.on("SIGTERM", () => ++n === 2 && process.exit(42)); console.log("up"); setInterval(() => {}, 1000)';
+    const pi = start([process.execPath, "-e", script], [], "/", { termMs: 200, killMs: 5000 });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await pi.stop();
+    assert.equal((await pi.exited).code, 42);
+  });
+
+  it("ends an open setup when it is stopped", () =>
+    withFake({ env: { FAKE_PI: "slow_start" } }, async ({ pi }) => {
+      const setup = pi.setup({});
+      await pi.stop();
+      assert.deepEqual(await setup, { kind: "exit", text: "pi was ended by a signal." });
+    }));
+});
+
+describe("setup", { concurrency: true }, () => {
+  it("reads the state once and sends nothing if nothing is requested later", () =>
+    withFake({}, async ({ pi, dir, commands }) => {
+      const state = await setUp(pi);
+      assert.deepEqual(state, {
+        sessionId: state.sessionId,
+        sessionFile: path.join(dir, `${state.sessionId}.jsonl`),
+        model: "fake/model",
+        thinkingLevel: "medium",
+        warnings: [],
+      });
+      assert.deepEqual(await pi.setup({ sessionId: state.sessionId }), state);
+      assert.deepEqual(commands().map((c) => c.type), ["get_state"]);
+    }));
+
+  it("accepts a stored session whose model pi uses", () =>
+    withFake({ args: ["--session", "/x/abc-1.jsonl"] }, async ({ pi, commands }) => {
+      const state = await pi.setup({ sessionId: "abc-1" });
+      assertState(state);
+      assert.equal(state.sessionId, "abc-1");
+      assert.deepEqual(commands().map((c) => c.type), ["get_state", "get_entries"]);
+    }));
+
+  it("refuses another session than the requested one", () =>
+    withFake({ args: ["--session", "/x/abc-1.jsonl"] }, async ({ pi }) => {
+      const failure = await pi.setup({ sessionId: "abc" });
+      assert.ok("kind" in failure);
+      assert.equal(failure.kind, "invalid");
+      assert.match(failure.text, /"abc".*"abc-1"/);
+    }));
+
+  it("lists the live models if pi has none selected", () =>
+    withFake({ env: { FAKE_PI: "no_model" } }, async ({ pi }) => {
+      assert.deepEqual(await pi.setup({}), {
+        kind: "no_model",
+        text: "pi has no model selected. Live models: fake/model, fake/other.",
+      });
+    }));
+
+  it("accepts a skill that pi has, and lists the skills otherwise", () =>
+    withFake({}, async ({ pi, commands }) => {
+      assertState(await pi.setup({ skill: "fake-skill" }));
+      const failure = await pi.setup({ skill: "nope", model: "other" });
+      assert.ok("kind" in failure);
+      assert.equal(failure.kind, "invalid");
+      assert.match(failure.text, /^SKILL_NOT_FOUND.*"nope".*Available skills: fake-skill\..*trusted project/);
+      assert.deepEqual(commands().map((c) => c.type), ["get_state", "get_commands", "get_commands"]);
+    }));
+
+  it("gives up on a pi that does not answer", () =>
+    withFake({ env: { FAKE_PI: "mute" }, limits: { commandMs: 300 } }, async ({ pi }) => {
+      assert.deepEqual(await pi.setup({}), { kind: "command", text: "pi did not answer get_state within 0.3 s." });
+    }));
+
+  it("reports an answer without the expected data as a value", async () => {
+    const script = 'process.stdin.once("data", (d) => console.log(JSON.stringify({ type: "response", id: JSON.parse(d).id, success: true, data: { model: { provider: "p", id: "m" }, sessionId: "s" } })))';
+    // get_entries gets no answer that can be used, because the script answers once more with the same data.
+    const pi = start([process.execPath, "-e", script.replace("once", "on")], [], "/");
+    const failure = await pi.setup({ sessionId: "s" });
+    assert.ok("kind" in failure);
+    assert.equal(failure.kind, "command");
+    await pi.stop();
+  });
+});
+
+describe("turn", { concurrency: true }, () => {
+  it("returns the reply, its usage and the progress", () =>
+    withFake({}, async ({ pi }) => {
+      const state = await setUp(pi);
+      const progress: ProgressInfo[] = [];
+      const result = await pi.turn("hi", { signal: new AbortController().signal, onProgress: (p) => progress.push(p) });
+      assert.deepEqual(result, {
+        end: "settled",
+        aborted: false,
+        handled: false,
+        sessionId: state.sessionId,
+        text: "fake reply",
+        lastText: "fake reply",
+        partial: "",
+        stopReason: "stop",
+        usage: USAGE,
+        failure: null,
+        tools: [],
+        toolCount: 0,
+        dialogs: [],
+      });
+      assert.deepEqual(progress, [{ message: "Receiving response (10 bytes)", isToolTransition: false }]);
+      assert.equal((await turn(pi, "again")).text, "fake reply");
+    }));
+
+  for (const [name, stopReason, failure] of [
+    ["length", "length", null],
+    ["empty", "stop", null],
+    ["error", "error", { kind: "model", text: "fake model error" }],
+    ["aborted", "aborted", { kind: "bad_stop", text: 'pi ended the turn with the stop reason "aborted".' }],
+    ["deferred", "deferred", { kind: "bad_stop", text: 'pi ended the turn with the stop reason "deferred".' }],
+    ["odd", "mystery", { kind: "bad_stop", text: 'pi ended the turn with the stop reason "mystery".' }],
+    ["none", null, { kind: "bad_stop", text: "pi ended the turn without a message of the model." }],
+  ] as const) {
+    it(`judges the turn "${name}"`, async () => {
+      const result = await oneTurn(`[[fake:${name}]]`);
+      assert.equal(result.end, "settled");
+      assert.equal(result.stopReason, stopReason);
+      assert.deepEqual(result.failure, failure);
+      assert.equal(result.text, name === "length" ? "fake reply" : "");
+      assert.equal(result.partial, failure && name !== "none" ? "fake reply" : "");
+      assert.deepEqual(result.usage, name === "none" ? null : USAGE);
+    });
+  }
+
+  it("reports a tool that ends the run", async () => {
+    const result = await oneTurn("[[fake:tool_use]]");
+    assert.equal(result.failure, null);
+    assert.equal(result.stopReason, "toolUse");
+    assert.equal(result.text, "calling a tool");
+    assert.deepEqual(result.tools, [{ name: "bash", arguments: '{"command":"true"}', status: "completed" }]);
+  });
+
+  it("reports failed tools and sums the usage of all messages", () =>
+    withFake({}, async ({ pi }) => {
+      await setUp(pi);
+      const progress: string[] = [];
+      const result = await pi.turn("[[fake:tool_fail]]", {
+        signal: new AbortController().signal,
+        onProgress: (p) => p.isToolTransition && progress.push(p.message),
+      });
+      const call = { name: "bash", arguments: '{"command":"false"}', status: "failed", error: "fake tool error" };
+      assert.deepEqual(result.tools, [call, call]);
+      assert.equal(result.toolCount, 2);
+      assert.equal(result.text, "fake reply");
+      assert.deepEqual(result.usage, USAGE_TWICE);
+      assert.deepEqual(progress, ["bash (running)", "bash (failed)", "bash (running)", "bash (failed)"]);
+    }));
+
+  it("drops the text of a failed message once pi retries it", async () => {
+    const result = await oneTurn("[[fake:retry]]");
+    assert.equal(result.text, "fake reply");
+    assert.equal(result.partial, "");
+    assert.equal(result.failure, null);
+    assert.deepEqual(result.usage, USAGE_TWICE);
+  });
+
+  it("settles a prompt that pi handled without a run", async () => {
+    const result = await oneTurn("[[fake:handled]]");
+    assert.equal(result.end, "settled");
+    assert.equal(result.handled, true);
+    assert.equal(result.stopReason, null);
+    assert.equal(result.failure, null);
+  });
+
+  it("reads the run that a handled prompt started", async () => {
+    const result = await oneTurn("[[fake:handled_run]]");
+    assert.equal(result.handled, true);
+    assert.equal(result.stopReason, "stop");
+    assert.equal(result.text, "fake reply");
+  });
+
+  it("reports that a handled prompt moved pi to another session", () =>
+    withFake({}, async ({ pi }) => {
+      const { sessionId } = await setUp(pi);
+      const result = await turn(pi, "[[fake:moved]]");
+      assert.equal(result.end, "settled");
+      assert.match(result.sessionId, /./);
+      assert.notEqual(result.sessionId, sessionId);
+    }));
+
+  it("reports a rejected prompt", async () => {
+    const result = await oneTurn("[[fake:reject]]");
+    assert.equal(result.end, "rejected");
+    assert.deepEqual(result.failure, { kind: "rejected", text: "pi refused prompt: fake rejection" });
+  });
+
+  it("returns the partial text if pi exits, and refuses later calls", () =>
+    withFake({}, async ({ pi }) => {
+      await setUp(pi);
+      const result = await turn(pi, "[[fake:exit]]");
+      const failure = { kind: "exit", text: "pi exited with code 1: fake crash" };
+      assert.equal(result.end, "exited");
+      assert.equal(result.partial, "partial text");
+      assert.equal(result.stopReason, null);
+      assert.deepEqual(result.failure, failure);
+      assert.deepEqual(await pi.setup({}), failure);
+      assert.equal((await turn(pi, "hi")).end, "exited");
+    }));
+
+  it("joins characters that arrive in two parts", async () => {
+    assert.equal((await oneTurn("[[fake:split]]")).text, "é😀 ok");
+  });
+
+  it("skips lines that are no records of pi and keeps them for the exit", () =>
+    withFake({}, async ({ pi }) => {
+      await setUp(pi);
+      assert.equal((await turn(pi, "[[fake:bad_line]]")).text, "fake reply");
+      const { failure } = await turn(pi, "[[fake:exit]]");
+      assert.match(failure!.text, /this is not JSON\nnull\n\{"type":"message_end"\}[^]*fake crash/);
+    }));
+
+  it("ends the turn at a record above 64 MiB", () =>
+    withFake({}, async ({ pi }) => {
+      await setUp(pi);
+      const result = await turn(pi, "[[fake:big_record]]");
+      const failure = { kind: "too_large", text: "pi sent a record larger than 64 MiB." };
+      assert.equal(result.end, "too_large");
+      assert.deepEqual(result.failure, failure);
+      assert.deepEqual(await pi.setup({}), failure);
+    }));
+
+  it("ends the turn at a reply above 4 MiB and keeps the text below it", async () => {
+    const result = await oneTurn("[[fake:big_reply]]");
+    assert.equal(result.end, "too_large");
+    assert.deepEqual(result.failure, { kind: "too_large", text: "The reply is larger than 4 MiB." });
+    assert.equal(result.partial.length, 4 * 1024 * 1024);
+  });
+
+  it("cancels a dialog, names it once and ignores a notice", () =>
+    withFake({}, async ({ pi, commands }) => {
+      await setUp(pi);
+      const result = await turn(pi, "[[fake:dialog]]");
+      assert.deepEqual(JSON.parse(result.text), { type: "extension_ui_response", id: "dialog-1", cancelled: true });
+      assert.deepEqual(result.dialogs, ["Fake question?"]);
+      assert.equal(commands().filter((c) => c.type === "extension_ui_response").length, 1);
+      assert.deepEqual((await turn(pi, "hi")).dialogs, []);
+    }));
+
+  it("throws without a setup", () =>
+    withFake({}, async ({ pi }) => {
+      await assert.rejects(turn(pi, "hi"), /needs a successful setup/);
+    }));
+});
+
+describe("cancel", { concurrency: true }, () => {
+  it("settles, returns the partial text and leaves a usable pi", () =>
+    withFake({}, async ({ pi, commands }) => {
+      await setUp(pi);
+      const { result } = await abortedTurn(pi, "[[fake:hang]]");
+      assert.equal(result.end, "settled");
+      assert.equal(result.aborted, true);
+      assert.equal(result.partial, "partial text");
+      assert.equal(result.failure, null);
+      assert.deepEqual(result.usage, USAGE);
+      assert.deepEqual(commands().map((c) => c.type), ["get_state", "prompt", "clear_queue", "abort"]);
+      const next = await turn(pi, "hi");
+      assert.equal(next.aborted, false);
+      assert.equal(next.text, "fake reply");
+    }));
+
+  it("gives up on a pi that ignores abort", () =>
+    withFake({}, async ({ pi }) => {
+      await setUp(pi);
+      const { result, ms } = await abortedTurn(pi, "[[fake:ignore_abort]]");
+      assert.equal(result.end, "unsettled");
+      assert.equal(result.aborted, true);
+      assert.equal(result.partial, "partial text");
+      assert.equal(result.failure?.kind, "unsettled");
+      assert.ok(ms >= 290 && ms < 1500, `took ${ms} ms`);
+    }));
+
+  it("does not trust the answer to abort while a command still runs", () =>
+    withFake({ limits: { settleMs: 4000 } }, async ({ pi }) => {
+      await setUp(pi);
+      const { result, ms } = await abortedTurn(pi, "[[fake:slow_command]]", 100);
+      assert.equal(result.end, "unsettled");
+      assert.equal(result.aborted, true);
+      assert.ok(ms < 1500, `took ${ms} ms`);
+    }));
+
+  it("cancels the run that a handled prompt started", () =>
+    withFake({ limits: { settleMs: 2000 } }, async ({ pi }) => {
+      await setUp(pi);
+      const { result } = await abortedTurn(pi, "[[fake:handled_run]]", 100);
+      assert.equal(result.end, "settled");
+      assert.equal(result.aborted, true);
+      assert.equal(result.handled, true);
+    }));
+
+  it("sends no prompt if the signal is already aborted", () =>
+    withFake({}, async ({ pi, commands }) => {
+      await setUp(pi);
+      const result = await turn(pi, "hi", AbortSignal.abort());
+      assert.equal(result.end, "settled");
+      assert.equal(result.aborted, true);
+      assert.deepEqual(commands().map((c) => c.type), ["get_state"]);
+    }));
+});
