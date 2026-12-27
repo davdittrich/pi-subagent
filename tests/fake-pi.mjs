@@ -196,6 +196,11 @@ const RUNS = {
     await message("calling a tool", "toolUse");
     await tool("t1", { command: "true" }, "done", false);
   },
+  no_call: () => message("fake reply", "toolUse"),
+  tool_no_call: async () => {
+    await RUNS.tool_use();
+    await message("fake reply", "toolUse");
+  },
   think: async () => {
     await startMessage();
     for (const part of ["hm, ", "é"]) await silentDelta("thinking_delta", part);

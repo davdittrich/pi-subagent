@@ -118,7 +118,7 @@ describe("contract", { concurrency: 4 }, () => {
       assert.equal(result.tool_calls.length, 1000);
       assert.equal(result.tool_errors, undefined);
       assert.match(result.warnings[0]!, /only the first 1000 tool calls/);
-      assert.match(result.warnings[1]!, /^A tool ended the run/);
+      assert.match(result.warnings[1]!, /^Several tools ended the run/);
     }));
 
   it("adds the hints in the first turn only, and the contracts in each turn that asks", TEST, () =>
@@ -195,7 +195,9 @@ describe("results", { concurrency: 4 }, () => {
 
   for (const [marker, stopReason, warning] of [
     ["length", "length", /cut off/],
-    ["tool_use", "toolUse", /\bbash\b/],
+    ["tool_use", "toolUse", /^The tool bash ended the run/],
+    ["no_call", "toolUse", /sent none/],
+    ["tool_no_call", "toolUse", /sent none/],
     ["empty", "stop", /no text/],
     ["handled", "handled", /handled/],
     ["dialog", "stop", /Fake question\?/],

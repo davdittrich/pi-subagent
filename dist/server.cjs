@@ -38428,6 +38428,7 @@ var Turn = class {
       failure: null,
       tools: [],
       toolCount: 0,
+      lastTools: [],
       dialogs: []
     };
   }
@@ -38510,6 +38511,7 @@ var Turn = class {
     const text = contentText(message.content);
     const stopReason = String(message.stopReason);
     const { result } = this;
+    result.lastTools = [];
     if (message.usage) result.usage = addUsage(result.usage ?? {}, message.usage);
     if (this.failIfTooLarge(Buffer.byteLength(text))) return;
     this.errorMessage = String(message.errorMessage ?? "The model failed without a message.");
@@ -38532,6 +38534,7 @@ var Turn = class {
   startTool(event) {
     const name = String(event.toolName);
     this.result.toolCount += 1;
+    if (this.result.lastTools.length < 2) this.result.lastTools.push(name);
     if (this.result.tools.length < MAX_TOOL_CALLS) {
       const call = {
         name,
@@ -39126,8 +39129,10 @@ var PiRunner = class {
     const stop_reason = turn.stopReason ?? "handled";
     if (stop_reason === "length") warnings.push("The reply was cut off at the output limit of the model.");
     if (stop_reason === "toolUse") {
-      const name = kept === turn.toolCount ? `The tool ${turn.tools.at(-1)?.name}` : "A tool";
-      warnings.push(`${name} ended the run, so the model gave no final reply.`);
+      const [name, second] = turn.lastTools;
+      const who = second === void 0 ? `The tool ${name}` : "Several tools";
+      if (name === void 0) warnings.push("The model stopped for a tool call but sent none.");
+      else warnings.push(`${who} ended the run, so the model gave no final reply.`);
     }
     if (stop_reason === "handled") warnings.push("pi handled the prompt itself, so there is no reply of a model.");
     else if (!turn.text.trim()) warnings.push("The reply has no text.");

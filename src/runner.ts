@@ -323,8 +323,11 @@ export class PiRunner {
     const stop_reason = turn.stopReason ?? "handled";
     if (stop_reason === "length") warnings.push("The reply was cut off at the output limit of the model.");
     if (stop_reason === "toolUse") {
-      const name = kept === turn.toolCount ? `The tool ${turn.tools.at(-1)?.name}` : "A tool";
-      warnings.push(`${name} ended the run, so the model gave no final reply.`);
+      const [name, second] = turn.lastTools;
+      const who = second === undefined ? `The tool ${name}` : "Several tools";
+      // Some local model servers report a tool call that is not there.
+      if (name === undefined) warnings.push("The model stopped for a tool call but sent none.");
+      else warnings.push(`${who} ended the run, so the model gave no final reply.`);
     }
     if (stop_reason === "handled") warnings.push("pi handled the prompt itself, so there is no reply of a model.");
     else if (!turn.text.trim()) warnings.push("The reply has no text.");

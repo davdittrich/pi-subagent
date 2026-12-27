@@ -74,6 +74,8 @@ export interface TurnResult {
   /** At most 1000; toolCount counts all. */
   tools: ToolCall[];
   toolCount: number;
+  /** The first 2 tools that started after the last message of the model. */
+  lastTools: string[];
   /** The start of the titles of the first 11 dialogs cancelled since the last turn. */
   dialogs: string[];
 }
@@ -206,6 +208,7 @@ class Turn {
       failure: null,
       tools: [],
       toolCount: 0,
+      lastTools: [],
       dialogs: [],
     };
   }
@@ -282,6 +285,7 @@ class Turn {
     const text = contentText(message.content);
     const stopReason = String(message.stopReason);
     const { result } = this;
+    result.lastTools = [];
     if (message.usage) result.usage = addUsage(result.usage ?? {}, message.usage as PiRecord);
     if (this.failIfTooLarge(Buffer.byteLength(text))) return;
     this.errorMessage = String(message.errorMessage ?? "The model failed without a message.");
@@ -307,6 +311,7 @@ class Turn {
   private startTool(event: PiRecord): void {
     const name = String(event.toolName);
     this.result.toolCount += 1;
+    if (this.result.lastTools.length < 2) this.result.lastTools.push(name);
     if (this.result.tools.length < MAX_TOOL_CALLS) {
       const call: ToolCall = {
         name,

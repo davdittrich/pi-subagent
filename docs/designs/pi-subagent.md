@@ -441,7 +441,7 @@ Otherwise the `stopReason` of the last assistant message decides:
 | `stop` | Success |
 | `length` | Success, with a warning that the reply was cut off |
 | `error` | Error, by the table in "Errors" |
-| `toolUse` | Success, with a warning that names the last tool, unless more than 1000 calls ran. An extension's tool can end the run this way (tested). |
+| `toolUse` | Success, with a warning. An extension's tool can end the run this way (tested); the warning names it if it ran alone. Without a tool call, the warning says so. |
 | `aborted`, `deferred` or an unknown value | `protocol_error` that names the value |
 | None, and pi handled the prompt | Success with a warning and `stop_reason: "handled"`. If pi moved to another session, the warning names its ID. |
 | None, otherwise | `protocol_error` |
@@ -831,6 +831,7 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
      tools            name, arguments, status and error text of each tool call; at
                       most 1000, as in the sibling
      toolCount        number of all tool calls, for tool_calls_count
+     lastTools        first 2 tools after the last message of the model
      dialogs          start of the first 11 titles of dialogs cancelled since the
                       last turn
    ```

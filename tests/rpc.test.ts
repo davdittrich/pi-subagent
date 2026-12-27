@@ -321,6 +321,7 @@ describe("turn", { concurrency: true }, () => {
         failure: null,
         tools: [],
         toolCount: 0,
+        lastTools: [],
         dialogs: [],
       });
       assert.deepEqual(progress, [{ message: "Receiving response (10 bytes)", isToolTransition: false }]);
