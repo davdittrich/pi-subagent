@@ -342,10 +342,10 @@ A successful result has these fields:
 | `auth_method` | always `configured` |
 | `response` | the reply text; a blank line separates messages |
 | `tool_calls_count` | the number of tool calls in the turn |
-| `usage` | token usage with pi's field names, or `null` |
+| `usage` | `input`, `output`, `cacheRead`, `cacheWrite`, `totalTokens`, `cost`, and at times `reasoning` and `cacheWrite1h`; or `null` |
 | `duration_ms` | the time of the call |
 | `stop_reason` | pi's value, such as `stop` or `length`, or `handled` if pi ran a command without a reply of a model |
-| `tool_calls` | the tool calls; only with `verbose: true` |
+| `tool_calls` | per call the tool name as `kind`, the first 100 characters of its arguments as `title`, and the `status` `completed` or `failed`; only with `verbose: true` |
 | `tool_errors` | the first 20 different errors of failed tools as `tool`, `error` and `count`; only after a failure |
 | `warnings` | for example an ignored `thought_level` |
 | `structured_output` | the parsed reply; only with `json_schema` |
@@ -471,7 +471,9 @@ The server removes these keys from results, progress messages and logs:
   has 8 or more characters. This also removes the value of a variable that is no
   secret but has such a name, for example `SORT_KEY=created_at`.
 
-It cannot remove keys that only pi's `auth.json` holds. The log never holds
+The removal comes after the `json_schema` check, so `structured_output` can differ
+from the checked reply. The server cannot remove keys that only pi's `auth.json`
+holds. The log never holds
 prompts.
 
 ## Configuration
@@ -487,46 +489,8 @@ after a change, because the environment of the server is fixed when it starts.
 | `pi_cmd` | `PI_SUBAGENT_PI_CMD` | `["pi"]` | JSON array: the command that starts pi. The server adds its flags. The command must be able to read the server's directory, because pi loads an extension from it. A wrapper script must use `exec`, so that signals reach pi. |
 | `idle_processes` | `PI_SUBAGENT_IDLE_PROCESSES` | `1` | idle pi processes to keep per MCP server, an integer from 0 |
 | `idle_ms` | `PI_SUBAGENT_IDLE_MS` | `600000` | time until an idle process stops, an integer from 1 to 2147483647 |
-| `review_skill` | `PI_SUBAGENT_REVIEW_SKILL` | none | skill for `review` calls that name none. A name that pi cannot load gives `invalid_request`. |
+| `review_skill` | `PI_SUBAGENT_REVIEW_SKILL` | none | skill for calls with `task_type: "review"` that name none; later turns do not keep it. A name that pi cannot load gives `invalid_request`. |
 | `log_file` | `PI_SUBAGENT_LOG_FILE` | none | path of a JSON-lines log of starts, stops, durations and error codes. If it cannot be written, the server says so once on stderr. |
-
-## Differences from qwen-subagent
-
-Read this if you know [qwen-subagent](https://github.com/davdittrich/qwen-subagent).
-`pi_run` keeps the parameters, result fields, error codes and slash commands of
-`qwen_run`, with these differences.
-
-| Area | qwen-subagent | pi-subagent |
-| --- | --- | --- |
-| Child process | one `qwen --acp` for all sessions | one `pi --mode rpc` per session, with an idle limit |
-| Your extensions and MCP servers | turned off | run, also in a read-only session |
-| Shell commands | need the `allow_exec` setting, except read-only ones such as `ls` | run in read-write sessions |
-| Shell in read-only mode | can run commands such as `ls` | none built in |
-| `deny_exec` | rejects shell commands | removes the shell tools; a change restarts pi and loses the prompt cache |
-| Edits | only inside `cwd` | not limited to `cwd` |
-| `cwd` | must be absolute | must also exist |
-| `session_id` | any ID that Qwen knows | stricter format; `null` in the result if pi stored no session |
-| Redaction | errors and the log | also `response`, `partial_response` and `structured_output`, which can then differ from the checked JSON |
-| Rate limit (429) | reaches the caller without a retry loop | pi retries 3 times first |
-| HTTP 403 | no own rule | `auth_required` |
-| Missing key | `auth_required` | `model_not_found`, because pi does not list such a model |
-| Missing binary | `qwen_missing` | `pi_missing` |
-| Unknown skill | a reply that says `SKILL_NOT_FOUND` | the error `invalid_request` |
-| `review_skill` | also applies to later turns | applies only to a call with `task_type: "review"` |
-| `search` | asks Qwen to use its web search tool, and allows web fetch | has a web tool only if your pi setup adds one |
-| Default `thought_level` | one per task type | pi's own |
-| `thought_level` without thinking | `null` | `off` |
-| Model names | exact ID, base ID or name, or a unique part | `provider/id`, exact ID or name, or a unique part of an ID or name; the same name at several providers is ambiguous |
-| `json_schema` reply | bare or in a `json` fence | also in a plain fence |
-| `response` | the text as sent | a blank line separates messages |
-| `usage` | Qwen's fields; `null` on a timeout | `input`, `output`, `cacheRead`, `cacheWrite`, `totalTokens`, `cost`, and at times `reasoning` and `cacheWrite1h`; also after a timeout, a model error or a pi exit |
-| `partial_response` | after a timeout | also after a `schema_mismatch`, a model error or a pi exit |
-| `tool_errors` | `failed` | the start of the error text |
-| `tool_calls` | ACP kind and title | `kind` is the tool name, `title` the first 100 characters of the arguments, `status` `completed` or `failed` |
-| `auth_method` | `api-key` or `configured` | always `configured` |
-| `stop_reason` | ACP values | pi's values, or `handled` |
-| `warnings` | name refused permissions | name the first 10 cancelled extension dialogs |
-| Settings | `acp_cmd`, `cancel_grace_ms`, `allow_exec` | `pi_cmd`, `idle_processes`, `idle_ms` |
 
 ## Not in this version
 
