@@ -5,8 +5,9 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { alive, parseToolJson, sleep, until, withMcpClient, withTmpDir } from "./mcp-helper.js";
+import { alive, parseToolJson, until, withMcpClient, withTmpDir } from "./mcp-helper.js";
 // @ts-expect-error plain .mjs without types
 import { startMock } from "./mock-openai.mjs";
 

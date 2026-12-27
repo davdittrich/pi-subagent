@@ -4,9 +4,10 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { alive, fakePiCmd, sleep, withTmpDir } from "./mcp-helper.js";
+import { alive, fakePiCmd, withTmpDir } from "./mcp-helper.js";
 import type { Failure } from "../src/routing.js";
 import { start, type Limits, type PiProcess, type ProgressInfo, type State, type TurnResult } from "../src/rpc.js";
 

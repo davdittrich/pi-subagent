@@ -711,8 +711,8 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
      `MODE_ID`, `appendSkillContract`, `finalMessageText`, `toolFailure`,
      `parseCancelGraceMs`, `DEFAULT_THOUGHT`, `ThoughtMode`, `hasApiKey`,
      `authMethod`, `isAuthRequired`, `RpcErrorShape` and the three `RE_`
-     patterns. `VALID_TASK_TYPES` becomes a literal set of `search`, `review`
-     and `code`.
+     patterns. `VALID_TASK_TYPES` becomes `TASK_TYPES`, the list `search`,
+     `review`, `code`, which also gives the type.
    * Rename: `QwenRun…` to `PiRun…`, `parseAcpCmd` to `parsePiCmd` with the
      default `["pi"]`, `resolveThoughtLevel` to `resolveThinking`, and
      `buildTurn1Prompt` to `buildPrompt`.

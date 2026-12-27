@@ -5,7 +5,8 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import ajvFormats from "ajv-formats";
 import { z } from "zod";
 
-export type TaskType = "search" | "review" | "code";
+const TASK_TYPES = ["search", "review", "code"] as const;
+export type TaskType = (typeof TASK_TYPES)[number];
 export type ErrorCode =
   | "invalid_request"
   | "pi_missing"
@@ -193,8 +194,6 @@ function compileSchema(schema: Record<string, unknown>): NonNullable<ValidatedRe
 
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
-const VALID_TASK_TYPES = new Set<string>(["search", "review", "code"]);
-
 /** The arguments of pi_run. The SDK refuses wrong types and unknown keys; validateRequest checks the values. */
 export const piRunInput = z.strictObject({
   prompt: z
@@ -289,10 +288,10 @@ export function validateRequest(
       "session_id must be letters, digits, '.', '_' or '-', with a letter or digit at both ends.",
     );
   }
-  if (task_type !== undefined && !VALID_TASK_TYPES.has(task_type)) {
-    return failed("invalid_request", "task_type must be one of: search, review, code.");
+  const taskTypeExplicit = TASK_TYPES.find((name) => name === task_type);
+  if (task_type !== undefined && !taskTypeExplicit) {
+    return failed("invalid_request", `task_type must be one of: ${TASK_TYPES.join(", ")}.`);
   }
-  const taskTypeExplicit = task_type as TaskType | undefined;
   const model = input.model?.trim();
   if (model === "") return failed("invalid_request", "model must be a non-empty string when set.");
   if (thought_level?.trim() === "") {

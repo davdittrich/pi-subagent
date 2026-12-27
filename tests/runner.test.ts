@@ -3,8 +3,9 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { alive, fakePiCmd, parseToolJson, sleep, until, withMcpClient, withTmpDir } from "./mcp-helper.js";
+import { alive, fakePiCmd, parseToolJson, until, withMcpClient, withTmpDir } from "./mcp-helper.js";
 import { PiRunner } from "../src/runner.js";
 
 type Args = Record<string, unknown>;

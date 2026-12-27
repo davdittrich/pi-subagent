@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   displayModel,
   liveModelList,
@@ -146,8 +147,6 @@ function toFailure(err: unknown): Failure {
   return { kind: "command", text: `Could not use an answer of pi: ${err instanceof Error ? err.message : String(err)}` };
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 const contentText = (content: unknown): string =>
   (content as Array<{ type: string; text?: string }>).map((part) => (part.type === "text" ? part.text : "")).join("");
 
@@ -251,7 +250,7 @@ class Turn {
   private readUpdate(update: { type: string; delta: string }): void {
     if (update.type !== "text_delta") return;
     const bytes = Buffer.byteLength(update.delta);
-    if (!this.fits(this.partialBytes + bytes)) return;
+    if (this.failIfTooLarge(this.partialBytes + bytes)) return;
     this.result.partial += update.delta;
     this.partialBytes += bytes;
     this.onProgress?.({
@@ -266,7 +265,7 @@ class Turn {
     const stopReason = String(message.stopReason);
     const { result } = this;
     if (message.usage) result.usage = addUsage(result.usage ?? {}, message.usage as PiRecord);
-    if (!this.fits(Buffer.byteLength(text))) return;
+    if (this.failIfTooLarge(Buffer.byteLength(text))) return;
     this.errorMessage = String(message.errorMessage ?? "The model failed without a message.");
     if (!["stop", "length", "toolUse"].includes(stopReason)) return this.setPartial(text, stopReason);
     this.setPartial("", stopReason);
@@ -282,10 +281,10 @@ class Turn {
     this.result.stopReason = stopReason;
   }
 
-  private fits(messageBytes: number): boolean {
-    if (this.textBytes + messageBytes <= MAX_REPLY_BYTES) return true;
+  private failIfTooLarge(messageBytes: number): boolean {
+    if (this.textBytes + messageBytes <= MAX_REPLY_BYTES) return false;
     this.fail({ kind: "too_large", text: "The reply is larger than 4 MiB." });
-    return false;
+    return true;
   }
 
   private startTool(event: PiRecord): void {
@@ -500,10 +499,11 @@ class RpcProcess implements PiProcess {
   }
 
   private async readState(): Promise<State> {
-    return this.toState(await this.command("get_state"));
+    return this.adoptState(await this.command("get_state"));
   }
 
-  private toState(s: PiRecord): State {
+  /** Takes over an answer to get_state: the model that pi has now, and with it a state that is not stale. */
+  private adoptState(s: PiRecord): State {
     this.stale = false;
     const model = s.model as ModelRef | undefined;
     this.model = model && model.provider !== "unknown" ? { provider: model.provider, id: model.id } : null;
@@ -573,7 +573,7 @@ class RpcProcess implements PiProcess {
     for (;;) {
       settled = turn.nextSettled();
       const s = await this.command("get_state");
-      this.state = this.toState(s);
+      this.state = this.adoptState(s);
       if (s.isStreaming) await settled;
       // Not each kind of compaction reports its end.
       else if (s.isCompacting) await sleep(POLL_MS);

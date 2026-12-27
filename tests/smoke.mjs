@@ -7,6 +7,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -79,7 +80,7 @@ async function localModel(gguf, env) {
     );
     if (ok) break;
     if (Date.now() > deadline) fail("llama-server was not healthy after 60 s");
-    await new Promise((r) => setTimeout(r, 200));
+    await sleep(200);
   }
 
   const agent = path.join(tmp, "agent");

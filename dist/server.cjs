@@ -37940,6 +37940,7 @@ var import_ajv2 = __toESM(require_ajv(), 1);
 var import__ = __toESM(require__(), 1);
 var import__2 = __toESM(require__2(), 1);
 var import_ajv_formats2 = __toESM(require_dist(), 1);
+var TASK_TYPES = ["search", "review", "code"];
 var ERROR_HINTS = {
   invalid_request: "Fix the named parameter or omit session_id.",
   pi_missing: "Install pi and put it on PATH, or set pi_cmd.",
@@ -37997,7 +37998,6 @@ function compileSchema(schema) {
   }
 }
 var MAX_TIMEOUT_MS = 2147483647;
-var VALID_TASK_TYPES = /* @__PURE__ */ new Set(["search", "review", "code"]);
 var piRunInput = external_exports.strictObject({
   prompt: external_exports.string().describe(
     "Task for the subagent (non-empty)."
@@ -38048,10 +38048,10 @@ function validateRequest(input2) {
       "session_id must be letters, digits, '.', '_' or '-', with a letter or digit at both ends."
     );
   }
-  if (task_type !== void 0 && !VALID_TASK_TYPES.has(task_type)) {
-    return failed("invalid_request", "task_type must be one of: search, review, code.");
+  const taskTypeExplicit = TASK_TYPES.find((name) => name === task_type);
+  if (task_type !== void 0 && !taskTypeExplicit) {
+    return failed("invalid_request", `task_type must be one of: ${TASK_TYPES.join(", ")}.`);
   }
-  const taskTypeExplicit = task_type;
   const model = input2.model?.trim();
   if (model === "") return failed("invalid_request", "model must be a non-empty string when set.");
   if (thought_level?.trim() === "") {
@@ -38290,6 +38290,7 @@ var import_node_fs = __toESM(require("node:fs"), 1);
 
 // src/rpc.ts
 var import_node_child_process = require("node:child_process");
+var import_promises = require("node:timers/promises");
 var DEFAULT_LIMITS = { commandMs: 6e4, settleMs: 5e3, termMs: 3e3, killMs: 500 };
 function start(cmd, args, cwd, limits = {}) {
   try {
@@ -38330,7 +38331,6 @@ function toFailure(err) {
   if (err instanceof Failed) return err.failure;
   return { kind: "command", text: `Could not use an answer of pi: ${err instanceof Error ? err.message : String(err)}` };
 }
-var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 var contentText = (content) => content.map((part) => part.type === "text" ? part.text : "").join("");
 function addUsage(sum, usage) {
   for (const [key, value] of Object.entries(usage)) {
@@ -38423,7 +38423,7 @@ var Turn = class {
   readUpdate(update) {
     if (update.type !== "text_delta") return;
     const bytes = Buffer.byteLength(update.delta);
-    if (!this.fits(this.partialBytes + bytes)) return;
+    if (this.failIfTooLarge(this.partialBytes + bytes)) return;
     this.result.partial += update.delta;
     this.partialBytes += bytes;
     this.onProgress?.({
@@ -38437,7 +38437,7 @@ var Turn = class {
     const stopReason = String(message.stopReason);
     const { result } = this;
     if (message.usage) result.usage = addUsage(result.usage ?? {}, message.usage);
-    if (!this.fits(Buffer.byteLength(text))) return;
+    if (this.failIfTooLarge(Buffer.byteLength(text))) return;
     this.errorMessage = String(message.errorMessage ?? "The model failed without a message.");
     if (!["stop", "length", "toolUse"].includes(stopReason)) return this.setPartial(text, stopReason);
     this.setPartial("", stopReason);
@@ -38451,10 +38451,10 @@ var Turn = class {
     this.partialBytes = Buffer.byteLength(text);
     this.result.stopReason = stopReason;
   }
-  fits(messageBytes) {
-    if (this.textBytes + messageBytes <= MAX_REPLY_BYTES) return true;
+  failIfTooLarge(messageBytes) {
+    if (this.textBytes + messageBytes <= MAX_REPLY_BYTES) return false;
     this.fail({ kind: "too_large", text: "The reply is larger than 4 MiB." });
-    return false;
+    return true;
   }
   startTool(event) {
     const name = String(event.toolName);
@@ -38642,9 +38642,10 @@ var RpcProcess = class {
     return { ...state, warnings };
   }
   async readState() {
-    return this.toState(await this.command("get_state"));
+    return this.adoptState(await this.command("get_state"));
   }
-  toState(s) {
+  /** Takes over an answer to get_state: the model that pi has now, and with it a state that is not stale. */
+  adoptState(s) {
     this.stale = false;
     const model = s.model;
     this.model = model && model.provider !== "unknown" ? { provider: model.provider, id: model.id } : null;
@@ -38699,9 +38700,9 @@ var RpcProcess = class {
     for (; ; ) {
       settled = turn.nextSettled();
       const s = await this.command("get_state");
-      this.state = this.toState(s);
+      this.state = this.adoptState(s);
       if (s.isStreaming) await settled;
-      else if (s.isCompacting) await sleep(POLL_MS);
+      else if (s.isCompacting) await (0, import_promises.setTimeout)(POLL_MS);
       else return;
     }
   }

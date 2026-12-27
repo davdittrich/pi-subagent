@@ -47,11 +47,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
 
 const { FAKE_PI_LOG, FAKE_PI_SESSIONS } = process.env;
 const flags = new Set((process.env.FAKE_PI ?? "").split(","));
 const args = process.argv.slice(2);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (entry) => FAKE_PI_LOG && fs.appendFileSync(FAKE_PI_LOG, `${JSON.stringify({ pid: process.pid, ...entry })}\n`);
 const write = (data) => new Promise((r) => process.stdout.write(data, r));
 const send = (record) => write(`${JSON.stringify(record)}\n`);
