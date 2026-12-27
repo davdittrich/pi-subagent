@@ -39275,8 +39275,7 @@ process.stdin.on("end", () => void shutdownAndExit());
 process.stdin.on("close", () => void shutdownAndExit());
 process.stdin.on("error", () => void shutdownAndExit());
 process.stdout.on("error", () => void shutdownAndExit());
-process.on("SIGINT", () => void shutdownAndExit());
-process.on("SIGTERM", () => void shutdownAndExit());
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => void shutdownAndExit());
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);

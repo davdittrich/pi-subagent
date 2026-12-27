@@ -410,9 +410,11 @@ code 0 and no message, with or without an answer (tested). The server returns
   either (tested). pi's changelog says that it can need about 2.5 s to close an
   MCP server that hangs. So send a second SIGTERM after 3 s, which makes pi exit
   at once, and SIGKILL 0.5 s later.
-* **Server shutdown:** when the MCP client disconnects or a signal arrives, stop
-  all processes together. This takes at most 3.5 s. The MCP SDK's client kills a
-  server about 4 s after it disconnects.
+* **Server shutdown:** when the MCP client disconnects, or SIGINT, SIGTERM or
+  SIGHUP arrives, stop all processes together. Each pi is gone after at most 3.5
+  s. If a child of pi still holds its output open, the server waits 0.25 s more
+  for the rest of that output. The MCP SDK's client kills a server about 4 s
+  after it disconnects.
 * **Server crash:** the pipe closes. pi then exited within 10 ms, also during a
   shell command, and left no shell (tested).
 * **pi that does not answer:** each command other than the prompt itself has 60
@@ -516,7 +518,7 @@ The server sends progress messages during a turn, as the siblings do:
 `Receiving response (<n> bytes)` for text and `<tool name> (<status>)` for
 tools. A caller should set `timeout_ms` at least 10 s below its client's limit,
 because only then does it receive the partial reply. The cancel sequence can
-take 8.5 s.
+take 8.75 s.
 
 pi has its own limit too: by its documentation, it ends a request when the model
 server sends nothing for 5 minutes (`httpIdleTimeoutMs`). The README says so.

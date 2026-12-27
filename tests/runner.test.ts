@@ -606,15 +606,17 @@ describe("cancel and shutdown", { concurrency: 4 }, () => {
       assert.equal(starts().length, 1);
     }));
 
-  it("answers a running call with protocol_error when a signal ends the server", TEST, () =>
-    withServer({}, async ({ serverPid, fails, prompts, starts, log }) => {
-      const running = fails({ prompt: "[[fake:hang]]" }, "protocol_error");
-      await until("the turn", () => prompts().length === 1);
-      process.kill(serverPid, "SIGTERM");
-      assert.match((await running).message, /shutting down/);
-      assert.ok(!alive(starts()[0]!.pid));
-      assert.ok(log().some((l) => l.event === "shutdown"));
-    }));
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+    it(`answers a running call with protocol_error when ${signal} ends the server`, TEST, () =>
+      withServer({}, async ({ serverPid, fails, prompts, starts, log }) => {
+        const running = fails({ prompt: "[[fake:hang]]" }, "protocol_error");
+        await until("the turn", () => prompts().length === 1);
+        process.kill(serverPid, signal);
+        assert.match((await running).message, /shutting down/);
+        assert.ok(!alive(starts()[0]!.pid));
+        assert.ok(log().some((l) => l.event === "shutdown"));
+      }));
+  }
 });
 
 describe("errors", { concurrency: 4 }, () => {

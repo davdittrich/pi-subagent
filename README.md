@@ -239,7 +239,7 @@ in a tool. The client can cancel it. Always set `timeout_ms`.
 
 Set `timeout_ms` at least 10 seconds below the client's time limit. Otherwise
 the client stops the call before the server returns the partial reply. The cancel
-sequence can take 8.5 seconds.
+sequence can take 8.75 seconds.
 
 During a turn, the server sends progress messages to the client:
 `Receiving response (<n> bytes)` for text, and `<tool name> (<status>)` for a
