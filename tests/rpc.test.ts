@@ -364,6 +364,12 @@ describe("turn", { concurrency: true }, () => {
     });
   }
 
+  it("keeps the reply if a usage field changes its type", async () => {
+    const { text, usage } = await oneTurn("[[fake:mixed_usage]]");
+    assert.equal(text, "one\n\ntwo");
+    assert.deepEqual(usage, { a: { c: 2 }, b: 2 });
+  });
+
   it("reads content that is text instead of a list", async () => {
     assert.equal((await oneTurn("[[fake:text_content]]")).text, "fake reply");
   });

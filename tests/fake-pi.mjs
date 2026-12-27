@@ -274,6 +274,10 @@ const RUNS = {
   leak_usage: () => message("fake reply", "stop", { usage: { ...usage(), extra: { [process.env.FAKE_PI_API_KEY]: 1 } } }),
   // The brackets make an own field; without them, __proto__ sets the prototype.
   odd_usage: () => message("fake reply", "stop", { usage: { ...usage(), ["__proto__"]: { fake: 1 }, constructor: { fake: 1 } } }),
+  mixed_usage: async () => {
+    await message("one", "stop", { usage: { a: 1, b: { c: 1 } } });
+    await message("two", "stop", { usage: { a: { c: 2 }, b: 2 } });
+  },
   deep: () => message("[".repeat(5000) + "]".repeat(5000)),
   leak_tool: async () => {
     await message("", "toolUse");
