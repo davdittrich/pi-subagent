@@ -539,6 +539,9 @@ export function piArgs(a: { mode: SessionMode; denyExec: boolean; session?: stri
   return args;
 }
 
+/** Environment variables that hold keys. Windows ignores the case of a name, and some tools use small letters. */
+export const KEY_NAME = /_(KEY|TOKEN|SECRET|PASSWORD)$/i;
+
 // Removes sk- tokens and the values of environment variables that hold keys.
 export function redactSecrets(
   text: string,
@@ -551,7 +554,7 @@ export function redactSecrets(
     if (/[A-Z0-9]/.test(m[0])) spans.push([m.index, m.index + m[0].length]);
   }
   for (const [name, value] of Object.entries(env)) {
-    if (!value || value.length < 8 || !/_(KEY|TOKEN|SECRET|PASSWORD)$/.test(name)) continue;
+    if (!value || value.length < 8 || !KEY_NAME.test(name)) continue;
     // Tool arguments are JSON text, where a key can be escaped.
     for (const form of new Set([value, JSON.stringify(value).slice(1, -1)])) {
       for (let i = text.indexOf(form); i >= 0; i = text.indexOf(form, i + 1)) spans.push([i, i + form.length]);

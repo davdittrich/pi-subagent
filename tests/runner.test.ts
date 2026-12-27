@@ -673,7 +673,7 @@ describe("secrets", { concurrency: 4 }, () => {
     }));
 
   it("keeps a key out of warnings, the partial text and structured_output", TEST, () =>
-    withServer({ A_TOKEN: "Fake question?", B_SECRET: "partial text", C_KEY: "dialog-1", D_PASSWORD: "cancelled" }, async (w) => {
+    withServer({ A_TOKEN: "Fake question?", b_secret: "partial text", C_KEY: "dialog-1", D_PASSWORD: "cancelled" }, async (w) => {
       const result = await w.ok({ prompt: "[[fake:dialog]]", json_schema: { type: "object" } });
       assert.match(result.warnings[0], /\[redacted\]/);
       assert.doesNotMatch(result.warnings[0], /Fake question/);

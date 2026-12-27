@@ -745,11 +745,11 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
      variable. An `sk-` token counts as a key only if it holds a digit or a
      capital letter, because names such as `sk-fading-circle` have neither. A
      variable counts if its name ends in `_KEY`, `_TOKEN`, `_SECRET` or
-     `_PASSWORD` and its value has 8 characters or more. Keys stored only in
-     pi's `auth.json` are unknown to the server. Text that is cut must be
-     redacted before the cut, or a part of a key could stay. So add
-     `clip(text, n)`, which does both, and use it for tool errors, tool titles,
-     dialog titles and the excerpt in `checkJsonReply`.
+     `_PASSWORD`, in capital or small letters, and its value has 8 characters or
+     more. Keys stored only in pi's `auth.json` are unknown to the server. Text
+     that is cut must be redacted before the cut, or a part of a key could stay.
+     So add `clip(text, n)`, which does both, and use it for tool errors, tool
+     titles, dialog titles and the excerpt in `checkJsonReply`.
    * `readSetting`: sibling rule with the new prefix. An empty value counts as
      not set. A malformed `pi_cmd` returns `protocol_error`.
    * `parseCount(raw, fallback, min, max)`: new, for the two number settings. A

@@ -556,6 +556,13 @@ describe("redactSecrets", () => {
     }
   });
 
+  it("finds a variable by its name in capital, small or mixed letters", () => {
+    for (const name of ["API_KEY", "api_key", "Api_Token", "db_secret", "db_password"]) {
+      assert.equal(redactSecrets("<api-key-value>", { [name]: "api-key-value" }), "<[redacted]>", name);
+    }
+    assert.equal(redactSecrets("<api-key-value>", { monkey: "api-key-value", cache_key_path: "api-key-value" }), "<api-key-value>");
+  });
+
   it("leaves a value shorter than 8 characters", () => {
     assert.equal(redactSecrets("1234567 12345678", { A_KEY: "1234567", B_KEY: "12345678" }), "1234567 [redacted]");
   });
