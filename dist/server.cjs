@@ -36714,7 +36714,7 @@ var piRunInput = external_exports.strictObject({
     "provider/id, an exact id or name, or a unique case-insensitive part of one. Omit it to keep the session's model; a new session uses pi's default. An unknown or ambiguous value returns model_not_found with the live models."
   ),
   thought_level: external_exports.string().optional().describe(
-    "pi thinking level from this turn on, such as off, low or high. The model must support it. Omit it to keep the current one."
+    "pi thinking level from this turn on, such as off, low or high. The model must support it; one without thinking ignores it. Omit it to keep the current one."
   ),
   cwd: external_exports.string().optional().describe(
     "Absolute path of an existing directory, for a new session. Default: the server's directory."

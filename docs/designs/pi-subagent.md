@@ -199,11 +199,11 @@ user's `defaultTools` leaves out. Other sessions keep the user's selection.
 
 ### One call, step by step
 
-1. **Check** the input. Refuse the call if `PI_SUBAGENT_DEPTH` is set, because
-   then this server runs inside a delegated pi. A known session keeps its
-   directory: return `invalid_request` if the call names another `cwd`, as the
-   sibling does. Return `session_busy` if the session already runs a turn. Mark
-   the given `session_id` as busy in this step, before any wait, also if the
+1. **Check** the input. Refuse the call if `PI_SUBAGENT_DEPTH` is set and not
+   empty, because then this server runs inside a delegated pi. A known session
+   keeps its directory: return `invalid_request` if the call names another `cwd`,
+   as the sibling does. Return `session_busy` if the session already runs a turn.
+   Mark the given `session_id` as busy in this step, before any wait, also if the
    server does not know it.
 2. **Get a process.** Reuse the session's live process if its flags match, the
    session file is unchanged and the session's directory exists. Otherwise stop
@@ -218,7 +218,9 @@ user's `defaultTools` leaves out. Other sessions keep the user's selection.
      `resolveModel`. Call `set_model`.
    * `thought_level`: read `get_available_thinking_levels`, which belong to the
      current model. pi accepts an unsupported level and lowers it silently
-     (tested), so the server checks first. If the check fails, return the error.
+     (tested), so the server checks first. A model without thinking has only the
+     level `off`: ignore another level with a warning. For other models, return
+     the error if the check fails.
      Before that, set the earlier model and its level again, but only if the
      earlier model was usable by the rule in "Models". Otherwise the rollback
      would store pi's replacement as the session's model.
@@ -234,11 +236,13 @@ user's `defaultTools` leaves out. Other sessions keep the user's selection.
    this event only after an `agent_start` in the same turn. pi is idle before it
    sends `agent_settled`, so the event of an earlier run can arrive after the
    next prompt (tested). pi can answer that it `handled` the prompt, for example
-   an extension command. Such a command can start its own run (tested). If
-   `get_state` then reports `isStreaming`, keep reading. If not, the turn has
-   settled. An extension command can also move pi to another session without any
-   sign (tested with `ctx.newSession`). After a handled prompt has settled,
-   compare the `sessionId` once more. `isCompacting` counts as streaming.
+   an extension command. Such a command can start its own run (tested) or a
+   compaction, so read `get_state`. While it reports `isStreaming`, wait for
+   `agent_settled` and read it again. While it reports `isCompacting`, read it
+   again every 100 ms, because pi sends no event at the end of a branch summary.
+   The turn has settled when both are false. An extension command can also move
+   pi to another session without any sign (tested with `ctx.newSession`). After
+   a handled prompt has settled, compare the `sessionId` once more.
 6. **Judge** the turn by the table in "Results", because pi reports model errors
    as ordinary messages.
 7. **Finish.** If the turn settled, record the size and modification time of the
@@ -423,7 +427,7 @@ Otherwise the `stopReason` of the last assistant message decides:
 | `stop` | Success |
 | `length` | Success, with a warning that the reply was cut off |
 | `error` | Error, by the table in "Errors" |
-| `toolUse` | Success, with a warning that names the last tool. An extension's tool can end the run this way (tested). |
+| `toolUse` | Success, with a warning that names the last tool, unless more than 1000 calls ran. An extension's tool can end the run this way (tested). |
 | `aborted`, `deferred` or an unknown value | `protocol_error` that names the value |
 | None, and pi handled the prompt | Success with a warning and `stop_reason: "handled"`. If pi moved to another session, the warning names its ID. |
 | None, otherwise | `protocol_error` |
@@ -439,7 +443,7 @@ The codes are those of `qwen-subagent`, with `pi_missing` for `qwen_missing`.
 
 | Situation | Code |
 | --- | --- |
-| Bad input, missing directory, another `cwd` for a known session, unknown session, unknown skill, unsupported thinking level | `invalid_request` |
+| Bad input, missing directory, another `cwd` for a known session, unknown session, unknown skill, unsupported level of a thinking model | `invalid_request` |
 | Call from inside a delegated pi | `invalid_request` |
 | `pi` cannot be started | `pi_missing` |
 | Model error that starts with 401 or 403 | `auth_required` |
@@ -744,11 +748,13 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
        maps to `protocol_error`, or no message) give `protocol_error`.
      * The hint for `rejected` is "Send the call again."
    * `redactSecrets`: remove `sk-` tokens and the value of each environment
-     variable. An `sk-` token counts as a key only if it holds a digit or a
-     capital letter, because names such as `sk-fading-circle` have neither. A
-     variable counts if its name ends in `_KEY`, `_TOKEN`, `_SECRET` or
-     `_PASSWORD`, in capital or small letters, and its value has 8 characters or
-     more. Keys stored only in pi's `auth.json` are unknown to the server. Text
+     variable. An `sk-` token counts as a key only if it has 6 or more
+     letters, digits, `_` or `-` after `sk-`, because the locale `sk-SK` is no
+     key, and holds a digit or a capital letter, because names such as
+     `sk-fading-circle` have neither. A variable counts if its name ends in
+     `_KEY`, `_TOKEN`, `_SECRET` or `_PASSWORD`, in capital or small letters, and
+     its value has 8 characters or more. Keys stored only in pi's `auth.json` are
+     unknown to the server. Text
      that is cut must be redacted before the cut, or a part of a key could stay.
      So add `clip(text, n)`, which does both, and use it for tool errors, tool
      titles, dialog titles and the excerpt in `checkJsonReply`.
@@ -991,7 +997,7 @@ then `PiProcess` before `pi_run`.
 | 6 Sessions | | Changed session file, two calls at once on an ID that the server does not know, another `cwd`, crash in a turn, `moved`, no session file | Resume after an idle stop and after a server restart; both session messages of pi; partial and path-like ID; two sessions at once |
 | 7 Cancel | Ignored `abort`, a command that still runs at `abort`, ignored SIGTERM | Cancel during start; shutdown during start and with an ignored SIGTERM | Cancel; timeout with partial text; a shell `sleep` is gone after `abort` and after two SIGTERM; pi with an MCP server that ignores SIGTERM ends within 3.5 s |
 | 8 Errors | Bad lines, split characters, both size limits, no answer to a command, dialog in a turn and at start | Each row of "Results"; missing `cwd`; missing `pi`; pi stopped after `rejected` and `too_large`; no key in results or log, also at a cut | 401, 429, model server down, no model, broken extension, tool that ends the run, extension commands that start a run or a new session |
-| 9 Loop | | Refusal when `PI_SUBAGENT_DEPTH` is set | `mcp__*__pi_run` is not offered; another tool of the same MCP server is. That server has `"exposure": "direct"` |
+| 9 Loop | | Refusal when `PI_SUBAGENT_DEPTH` is set and not empty | `mcp__*__pi_run` is not offered; another tool of the same MCP server is. That server has `"exposure": "direct"` |
 
 A test for something that must be absent also runs the opposite case. For
 example, the read-only test first shows that the same `write` call creates a

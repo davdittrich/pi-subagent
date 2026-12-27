@@ -176,8 +176,9 @@ A missing key, a model that pi does not list, or an ambiguous name gives
 `model_not_found`. The message lists the live models.
 
 `thought_level` sets the thinking level from this turn on. A model without
-thinking reports `off`. Without `thought_level`, a new session uses pi's own
-default, and a follow-up keeps the level of its session.
+thinking reports `off` and ignores another level with a warning. Without
+`thought_level`, a new session uses pi's own default, and a follow-up keeps the
+level of its session.
 
 ## Sessions
 
@@ -247,7 +248,7 @@ The codes are those of qwen-subagent, with `pi_missing` in place of `qwen_missin
 
 | Situation | Code |
 | --- | --- |
-| Bad input, a missing directory, another `cwd` for a known session, an unknown session, an unknown skill, an unsupported thinking level | `invalid_request` |
+| Bad input, a missing directory, another `cwd` for a known session, an unknown session, an unknown skill, an unsupported level of a thinking model | `invalid_request` |
 | A call from inside a delegated pi | `invalid_request` |
 | `pi` cannot be started | `pi_missing` |
 | A model error that starts with 401 or 403 | `auth_required` |
@@ -331,10 +332,12 @@ let a call edit files or run commands.
 - Shell commands in pi can read the environment of the server, including API
   keys. The server removes known key patterns from results and logs. It cannot
   remove keys that only pi's `auth.json` holds.
-- An `sk-` token counts as a key only if it holds a digit or a capital letter. A
-  token of small letters only, such as `sk-local-secret`, stays in the text,
-  unless an environment variable of the server that ends in `_KEY`, `_TOKEN`,
-  `_SECRET` or `_PASSWORD`, in capital or small letters, holds it.
+- An `sk-` token counts as a key only if it has 6 or more letters, digits, `_` or
+  `-` after `sk-` and holds a digit or a capital letter. Others, such as
+  `sk-local-secret` or `sk-1234`, stay in the text unless the next rule applies.
+- The server also removes the value of each of its environment variables that
+  ends in `_KEY`, `_TOKEN`, `_SECRET` or `_PASSWORD`, in capital or small letters,
+  if the value has 8 or more characters.
 - A variable that is no secret but has such a name, for example
   `SORT_KEY=created_at`, also has its value removed from results.
 - A turn without `timeout_ms` can hang. Set `timeout_ms` on every call.

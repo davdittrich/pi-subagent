@@ -53,8 +53,8 @@ Local models are slow and need narrow tasks. Every call should:
   part of one.
 - An unknown or ambiguous value returns `model_not_found` with the live models.
 - `thought_level` sets pi's thinking level from this turn on, such as `off`,
-  `low` or `high`. The model must support it. Otherwise the call returns
-  `invalid_request`.
+  `low` or `high`. An unsupported level returns `invalid_request`; a model
+  without thinking ignores the level with a warning.
 
 ## Options
 
@@ -70,8 +70,8 @@ Local models are slow and need narrow tasks. Every call should:
 ## Errors
 
 - `invalid_request`: bad input, a missing directory, another `cwd` for a known
-  session, an unknown session, an unknown skill, an unsupported thought level,
-  or a call from inside a delegated pi.
+  session, an unknown session, an unknown skill, an unsupported level of a
+  thinking model, or a call from inside a delegated pi.
 - `pi_missing`: pi cannot be started.
 - `auth_required`: a model error starts with 401 or 403.
 - `model_not_found`: no usable model, the session's model is gone or has no key,

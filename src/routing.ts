@@ -203,7 +203,7 @@ export const piRunInput = z.strictObject({
     .string()
     .optional()
     .describe(
-      "pi thinking level from this turn on, such as off, low or high. The model must support it. Omit it to keep the current one.",
+      "pi thinking level from this turn on, such as off, low or high. The model must support it; one without thinking ignores it. Omit it to keep the current one.",
     ),
   cwd: z
     .string()

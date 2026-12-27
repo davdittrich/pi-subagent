@@ -7,10 +7,8 @@ allowed-tools: mcp__plugin_pi-subagent_pi-subagent__pi_run
 Strip these tokens from the arguments first; the last of each kind wins:
 `--digest` or `--no-digest`, `--model <value>`, `--effort <value>`. Set `model`
 and `thought_level` to the `--model` and `--effort` values when given, verbatim;
-otherwise omit them. `--effort` sets `thought_level`. pi returns
-`invalid_request` when the model does not support that level. Next, strip a
-skill token if present: `/name` or `/plugin:name`, without the slash. The rest
-is the review target.
+otherwise omit them. Next, strip a skill token if present: `/name` or
+`/plugin:name`, without the slash. The rest is the review target.
 
 Call `pi_run` with `task_type: "review"` and `skill` set
 to the skill name when a token was given. Without a skill token, omit `skill`;
