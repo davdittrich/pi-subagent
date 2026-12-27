@@ -176,7 +176,7 @@ describe("validateRequest", () => {
       session_id: "abc",
       task_type: "review",
       model: " m ",
-      thought_level: "high",
+      thought_level: " high ",
       cwd: "/tmp/a/../b",
       verbose: true,
       read_only: false,

@@ -38100,7 +38100,7 @@ var piRunInput = external_exports.strictObject({
   )
 });
 function validateRequest(input2) {
-  const { prompt, session_id, task_type, thought_level, skill, json_schema, timeout_ms } = input2;
+  const { prompt, session_id, task_type, skill, json_schema, timeout_ms } = input2;
   if (!prompt.trim()) return failed("invalid_request", "prompt must be a non-empty string.");
   if (session_id !== void 0 && !SESSION_ID.test(session_id)) {
     return failed(
@@ -38114,7 +38114,8 @@ function validateRequest(input2) {
   }
   const model = input2.model?.trim();
   if (model === "") return failed("invalid_request", "model must be a non-empty string when set.");
-  if (thought_level?.trim() === "") {
+  const thoughtLevel = input2.thought_level?.trim();
+  if (thoughtLevel === "") {
     return failed("invalid_request", "thought_level must be a non-empty string when set.");
   }
   if (input2.cwd !== void 0 && !import_node_path.default.isAbsolute(input2.cwd)) {
@@ -38146,7 +38147,7 @@ function validateRequest(input2) {
       taskTypeExplicit,
       effectiveTaskTypeDefault: taskTypeExplicit ?? "code",
       model,
-      thoughtLevel: thought_level,
+      thoughtLevel,
       cwdExplicit,
       cwdNormalized: cwdExplicit ?? import_node_path.default.resolve(process.cwd()),
       verbose: input2.verbose ?? false,

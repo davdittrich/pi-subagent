@@ -296,7 +296,7 @@ export type PiRunInput = z.infer<typeof piRunInput>;
 export function validateRequest(
   input: PiRunInput,
 ): { ok: true; value: ValidatedRequest } | { ok: false; error: PiRunError } {
-  const { prompt, session_id, task_type, thought_level, skill, json_schema, timeout_ms } = input;
+  const { prompt, session_id, task_type, skill, json_schema, timeout_ms } = input;
 
   if (!prompt.trim()) return failed("invalid_request", "prompt must be a non-empty string.");
   if (session_id !== undefined && !SESSION_ID.test(session_id)) {
@@ -311,7 +311,8 @@ export function validateRequest(
   }
   const model = input.model?.trim();
   if (model === "") return failed("invalid_request", "model must be a non-empty string when set.");
-  if (thought_level?.trim() === "") {
+  const thoughtLevel = input.thought_level?.trim();
+  if (thoughtLevel === "") {
     return failed("invalid_request", "thought_level must be a non-empty string when set.");
   }
   if (input.cwd !== undefined && !path.isAbsolute(input.cwd)) {
@@ -346,7 +347,7 @@ export function validateRequest(
       taskTypeExplicit,
       effectiveTaskTypeDefault: taskTypeExplicit ?? "code",
       model,
-      thoughtLevel: thought_level,
+      thoughtLevel,
       cwdExplicit,
       cwdNormalized: cwdExplicit ?? path.resolve(process.cwd()),
       verbose: input.verbose ?? false,
