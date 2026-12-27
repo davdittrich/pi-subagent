@@ -4770,11 +4770,11 @@ var require_core = __commonJS({
     Ajv2.ValidationError = validation_error_1.default;
     Ajv2.MissingRefError = ref_error_1.default;
     exports2.default = Ajv2;
-    function checkOptions(checkOpts, options, msg, log = "error") {
+    function checkOptions(checkOpts, options, msg, log2 = "error") {
       for (const key in checkOpts) {
         const opt = key;
         if (opt in options)
-          this.logger[log](`${msg}: option ${key}. ${checkOpts[opt]}`);
+          this.logger[log2](`${msg}: option ${key}. ${checkOpts[opt]}`);
       }
     }
     function getSchEnv(keyRef) {
@@ -7242,12 +7242,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs, exportName) {
+    function addFormats(ajv, list, fs2, exportName) {
       var _a3;
       var _b;
       (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 ? _a3 : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs[f]);
+        ajv.addFormat(f, fs2[f]);
     }
     module2.exports = exports2 = formatsPlugin;
     Object.defineProperty(exports2, "__esModule", { value: true });
@@ -36654,6 +36654,9 @@ var StdioServerTransport = class {
   }
 };
 
+// src/runner.ts
+var import_node_fs = __toESM(require("node:fs"), 1);
+
 // src/routing.ts
 var import_node_path = __toESM(require("node:path"), 1);
 var ERROR_HINTS = {
@@ -36667,8 +36670,10 @@ var ERROR_HINTS = {
   protocol_error: "Check PI_SUBAGENT_LOG_FILE and pi --version.",
   schema_mismatch: "Follow up with session_id asking for JSON only."
 };
+var DEPTH_HINT = "Do the task yourself. pi_run cannot run inside pi_run.";
 var DIGEST_CONTRACT = "\n\n---\nOUTPUT CONTRACT (digest): Return ONLY a compressed digest \u2014 key findings, decisions, and file:line references. Do NOT echo file contents or restate the input. Omit preamble and narration.\n";
 var SKILL_NAME = /^[A-Za-z0-9_.:-]{1,100}$/;
+var SESSION_ID = /^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 function resolveSkill(requested, envReviewSkill, taskTypeExplicit) {
   if (requested) return requested;
   const fallback = envReviewSkill?.trim();
@@ -36680,6 +36685,23 @@ function appendOutputContract(prompt, digest, jsonSchema) {
     out += "\n\n---\nOUTPUT CONTRACT (json): Return ONLY one JSON value that validates against this JSON Schema. No prose, no code fence.\n" + JSON.stringify(jsonSchema);
   }
   return out;
+}
+function parseJsonReply(text) {
+  const t = text.trim().replace(/^```(?:json)?\s*\n?([\s\S]*?)\n?```$/, "$1");
+  try {
+    return JSON.parse(t);
+  } catch {
+    return void 0;
+  }
+}
+function checkJsonReply(text, validate2) {
+  const value = parseJsonReply(text);
+  const check2 = value === void 0 ? void 0 : validate2(value);
+  if (check2?.valid) return { ok: true, value };
+  return {
+    ok: false,
+    message: `${check2 ? check2.errorMessage : "reply is not JSON"}; reply starts: ${clip(text, 200)}`
+  };
 }
 var MAX_TIMEOUT_MS = 2147483647;
 var VALID_TASK_TYPES = /* @__PURE__ */ new Set(["search", "review", "code"]);
@@ -36706,10 +36728,12 @@ function validateRequest(raw) {
   }
   let sessionId;
   if (obj.session_id !== void 0) {
-    if (typeof obj.session_id !== "string" || obj.session_id.trim().length === 0) {
-      return invalidError("session_id must be a non-empty string when set.");
+    if (typeof obj.session_id !== "string" || !SESSION_ID.test(obj.session_id)) {
+      return invalidError(
+        "session_id must be letters, digits, '.', '_' or '-', with a letter or digit at both ends."
+      );
     }
-    throw new Error("T3: the session_id pattern is not built yet");
+    sessionId = obj.session_id;
   }
   let taskTypeExplicit;
   if (obj.task_type !== void 0) {
@@ -36819,26 +36843,96 @@ function parsePiCmd(raw) {
   }
   return { ok: true, cmd: parsed };
 }
-function turnReport(turn, verbose) {
-  if (verbose || turn.tools.length > 0 || turn.dialogs.length > 0) {
-    throw new Error("T3: turnReport is not built yet");
+function summarizeToolErrors(failures) {
+  const byKey = /* @__PURE__ */ new Map();
+  for (const f of failures) {
+    const key = `${f.tool}\0${f.error}`;
+    const seen = byKey.get(key);
+    if (seen) seen.count += 1;
+    else byKey.set(key, { tool: f.tool, error: f.error, count: 1 });
   }
-  return {};
+  return [...byKey.values()];
+}
+function refusalWarning(titles) {
+  const shown = titles.slice(0, 10).map((t) => clip(t, 100)).join(", ");
+  const more = titles.length > 10 ? ` +${titles.length - 10} more` : "";
+  return `Cancelled an extension dialog: ${shown}${more}. pi may have refused a tool call or ended its turn early.`;
+}
+function turnReport(turn, verbose) {
+  const report = {};
+  if (verbose) {
+    report.tool_calls = turn.tools.map((t) => ({ kind: t.name, title: clip(t.arguments, 100), status: t.status }));
+  }
+  const toolErrors = summarizeToolErrors(
+    turn.tools.filter((t) => t.status === "failed").map((t) => ({ tool: t.name, error: clip(t.error ?? "failed", 200) }))
+  );
+  if (toolErrors.length > 0) report.tool_errors = toolErrors;
+  if (turn.dialogs.length > 0) report.warnings = [refusalWarning(turn.dialogs)];
+  return report;
 }
 var displayModel = (m) => `${m.provider}/${m.id}`;
-function buildPrompt(a) {
-  if (a.skill || a.firstTurn && a.taskType === "search") {
-    throw new Error("T3: the skill and search parts of buildPrompt are not built yet");
+function resolveModel(requested, live) {
+  const notFound = (problem) => ({
+    ok: false,
+    message: `${problem} Live models: ${live.map(displayModel).join(", ") || "none"}.`
+  });
+  const needle = requested.toLowerCase();
+  const rules = [
+    (m) => displayModel(m) === requested,
+    (m) => m.id === requested,
+    (m) => m.name === requested,
+    (m) => m.id.toLowerCase().includes(needle) || m.name.toLowerCase().includes(needle)
+  ];
+  for (const rule of rules) {
+    const [first, ...others] = live.filter(rule);
+    if (!first) continue;
+    if (others.length === 0) return { ok: true, provider: first.provider, id: first.id };
+    const matches = [first, ...others].map(displayModel).join(", ");
+    return notFound(`Model "${requested}" is ambiguous: it matches ${matches}.`);
   }
-  const prompt = a.firstTurn ? `${a.prompt}
+  return notFound(`Model "${requested}" was not found in live models.`);
+}
+function resolveThinking(requested, supported) {
+  if (requested === void 0) return { ok: true };
+  if (supported.length === 1 && supported[0] === "off") {
+    if (requested === "off") return { ok: true };
+    return { ok: true, warning: `thought_level "${requested}" was ignored: the model has no thinking.` };
+  }
+  if (supported.includes(requested)) return { ok: true, level: requested };
+  return {
+    ok: false,
+    message: `thought_level "${requested}" is not supported by the active model. Live values: ${supported.join(", ")}.`
+  };
+}
+var SEARCH_HINT = "If you have a web search or fetch tool, use it to verify current facts and include source URLs. If you have none, say so in your first line.";
+function buildPrompt(a) {
+  let out = a.prompt;
+  if (a.firstTurn) {
+    const refs = a.taskType === "search" ? "" : " with file:line references";
+    out += `
 
-Return concise findings with file:line references unless the prompt asks for full output.` : a.prompt;
-  return appendOutputContract(prompt, a.digest, a.jsonSchema);
+Return concise findings${refs} unless the prompt asks for full output.`;
+    if (a.taskType === "search" && !/\bweb[ _]search\b/i.test(a.prompt)) out = `${SEARCH_HINT}
+
+${out}`;
+  }
+  if (a.skill) out = `/skill:${a.skill} ${out}`;
+  return appendOutputContract(out, a.digest, a.jsonSchema);
 }
 function readSetting(name, env = process.env) {
   const cfg = env[`PI_SUBAGENT_CFG_${name}`]?.trim();
   if (cfg && cfg !== "inherit") return cfg;
   return env[`PI_SUBAGENT_${name}`]?.trim() || void 0;
+}
+function parseCount(raw, fallback, min, max) {
+  const text = raw?.trim();
+  if (!text) return { value: fallback };
+  const value = Number(text);
+  if (/^\d+$/.test(text) && value >= min && value <= max) return { value };
+  return {
+    value: fallback,
+    warning: `"${clip(text, 100)}" is not an integer from ${min} to ${max}; using ${fallback}.`
+  };
 }
 function sessionMode(a) {
   if (a.readOnly !== void 0) return a.readOnly ? "read-only" : "read-write";
@@ -36849,29 +36943,275 @@ function sessionMode(a) {
   return a.coldLoad ? "read-only" : "read-write";
 }
 function piArgs(a) {
-  if (a.mode === "read-only" || a.denyExec || a.session !== void 0) {
-    throw new Error("T3: piArgs builds only a new read-write session yet");
+  const readOnly = a.mode === "read-only";
+  const excluded = ["mcp__*__pi_run"];
+  if (readOnly || a.denyExec) excluded.push("bash", "powershell");
+  if (readOnly) excluded.push("edit", "write");
+  const added = readOnly || a.denyExec ? ["+read", "+grep", "+find", "+ls"] : [];
+  if (a.wasLimited && !readOnly) added.push("+edit", "+write");
+  if (a.wasLimited && !readOnly && !a.denyExec) added.push("+bash");
+  const args = ["--mode", "rpc", "--exclude-tools", excluded.join(",")];
+  if (added.length > 0) args.push("--tools", added.join(","));
+  if (a.session !== void 0) args.push("--session", a.session);
+  return args;
+}
+function redactSecrets(text, env = process.env) {
+  const spans = [];
+  for (const m of text.matchAll(/\bsk-[A-Za-z0-9_-]{6,}/g)) spans.push([m.index, m.index + m[0].length]);
+  for (const [name, value] of Object.entries(env)) {
+    if (!value || value.length < 8 || !/_(KEY|TOKEN|SECRET|PASSWORD)$/.test(name)) continue;
+    for (const form of /* @__PURE__ */ new Set([value, JSON.stringify(value).slice(1, -1)])) {
+      for (let i = text.indexOf(form); i >= 0; i = text.indexOf(form, i + 1)) spans.push([i, i + form.length]);
+    }
   }
-  return ["--mode", "rpc", "--exclude-tools", "mcp__*__pi_run"];
+  spans.sort((a, b) => a[0] - b[0]);
+  let out = "";
+  let end = 0;
+  for (const [from, to] of spans) {
+    if (from >= end) out += `${text.slice(end, from)}[redacted]`;
+    end = Math.max(end, to);
+  }
+  return out + text.slice(end);
+}
+function clip(text, n) {
+  return redactSecrets(text).slice(0, n);
+}
+function classifyError(failure2) {
+  const as = (error_code, hint = ERROR_HINTS[error_code]) => ({ error_code, hint });
+  switch (failure2.kind) {
+    case "invalid":
+    case "session":
+      return as("invalid_request");
+    case "no_model":
+      return as("model_not_found");
+    case "spawn":
+      return as("pi_missing");
+    case "model":
+      if (/^(401|403)\b/.test(failure2.text)) return as("auth_required");
+      if (/^429\b/.test(failure2.text)) return as("quota_exhausted");
+      if (failure2.text.startsWith("Connection error")) return as("protocol_error", "Check that the model server runs.");
+      return as("protocol_error");
+    case "rejected":
+      return as("protocol_error", "Send the call again.");
+    default:
+      return as("protocol_error");
+  }
 }
 
 // src/rpc.ts
 var import_node_child_process = require("node:child_process");
 var DEFAULT_LIMITS = { commandMs: 6e4, settleMs: 5e3, termMs: 3e3, killMs: 500 };
 function start(cmd, args, cwd, limits = {}) {
-  return new RpcProcess(cmd, args, cwd, { ...DEFAULT_LIMITS, ...limits });
+  try {
+    return new RpcProcess(cmd, args, cwd, { ...DEFAULT_LIMITS, ...limits });
+  } catch (err) {
+    const error62 = err;
+    return {
+      pid: void 0,
+      exited: Promise.resolve({ error: error62, code: null, output: "" }),
+      setup: async () => ({ kind: "spawn", text: error62.message }),
+      turn: async () => {
+        throw new Error(NO_SETUP);
+      },
+      stop: async () => {
+      }
+    };
+  }
 }
+var MAX_RECORD_BYTES = 64 * 1024 * 1024;
+var MAX_REPLY_BYTES = 4 * 1024 * 1024;
+var MAX_OUTPUT_BYTES = 64 * 1024;
+var MAX_TOOL_CALLS = 1e3;
+var DRAIN_MS = 250;
+var POLL_MS = 100;
+var NO_SETUP = "turn needs a successful setup";
+var DIALOG_METHODS = /* @__PURE__ */ new Set(["select", "confirm", "input", "editor"]);
+var SESSION_ERROR = /(Session found in different project|No session found matching).*/;
+var Failed = class extends Error {
+  constructor(failure2) {
+    super(failure2.text);
+    this.failure = failure2;
+  }
+  failure;
+};
+function toFailure(err) {
+  if (err instanceof Failed) return err.failure;
+  return { kind: "command", text: `Could not use an answer of pi: ${err instanceof Error ? err.message : String(err)}` };
+}
+var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+var listOrNone = (items) => items.length > 0 ? items.join(", ") : "none";
+var contentText = (content) => content.map((part) => part.type === "text" ? part.text : "").join("");
+function addUsage(sum, usage) {
+  for (const [key, value] of Object.entries(usage)) {
+    if (typeof value === "number") sum[key] = (sum[key] ?? 0) + value;
+    else if (value && typeof value === "object") sum[key] = addUsage(sum[key] ?? {}, value);
+  }
+  return sum;
+}
+var Turn = class {
+  constructor(sessionId, onProgress) {
+    this.onProgress = onProgress;
+    this.failed = new Promise((_, reject) => {
+      this.fail = (failure2) => reject(new Failed(failure2));
+    });
+    this.failed.catch(() => {
+    });
+    this.result = {
+      end: "settled",
+      aborted: false,
+      handled: false,
+      sessionId,
+      text: "",
+      lastText: "",
+      partial: "",
+      stopReason: null,
+      usage: null,
+      failure: null,
+      tools: [],
+      toolCount: 0,
+      dialogs: []
+    };
+  }
+  onProgress;
+  result;
+  /** Rejects when nothing more can be expected from the turn. */
+  failed;
+  fail;
+  onSettled = () => {
+  };
+  sawStart = false;
+  runningTools = /* @__PURE__ */ new Map();
+  texts = [];
+  textBytes = 0;
+  partialBytes = 0;
+  errorMessage = "";
+  /** With `ownRun`, only a run that starts from now on counts. */
+  nextSettled(ownRun = false) {
+    this.sawStart = !ownRun;
+    return new Promise((resolve) => {
+      this.onSettled = resolve;
+    });
+  }
+  read(event) {
+    switch (event.type) {
+      case "agent_start":
+        this.sawStart = true;
+        return;
+      case "agent_settled":
+        if (this.sawStart) this.onSettled();
+        return;
+      case "message_start":
+        if (event.message.role === "assistant") this.setPartial("", null);
+        return;
+      case "message_update":
+        return this.readUpdate(event.assistantMessageEvent);
+      case "message_end":
+        return this.readMessage(event.message);
+      case "tool_execution_start":
+        return this.startTool(event);
+      case "tool_execution_end":
+        return this.endTool(event);
+    }
+  }
+  /** Why a turn that settled by itself has no usable reply. */
+  judge() {
+    const { stopReason, handled } = this.result;
+    switch (stopReason) {
+      case "stop":
+      case "length":
+      case "toolUse":
+        return null;
+      case "error":
+        return { kind: "model", text: this.errorMessage };
+      case null:
+        return handled ? null : { kind: "bad_stop", text: "pi ended the turn without a message of the model." };
+      default:
+        return { kind: "bad_stop", text: `pi ended the turn with the stop reason "${stopReason}".` };
+    }
+  }
+  readUpdate(update) {
+    if (update.type !== "text_delta") return;
+    const bytes = Buffer.byteLength(update.delta);
+    if (!this.fits(this.partialBytes + bytes)) return;
+    this.result.partial += update.delta;
+    this.partialBytes += bytes;
+    this.onProgress?.({
+      message: `Receiving response (${this.textBytes + this.partialBytes} bytes)`,
+      isToolTransition: false
+    });
+  }
+  readMessage(message) {
+    if (message.role !== "assistant") return;
+    const text = contentText(message.content);
+    const stopReason = String(message.stopReason);
+    const { result } = this;
+    if (message.usage) result.usage = addUsage(result.usage ?? {}, message.usage);
+    if (!this.fits(Buffer.byteLength(text))) return;
+    this.errorMessage = String(message.errorMessage ?? "The model failed without a message.");
+    if (!["stop", "length", "toolUse"].includes(stopReason)) return this.setPartial(text, stopReason);
+    this.setPartial("", stopReason);
+    this.textBytes += Buffer.byteLength(text);
+    if (text) this.texts.push(text);
+    result.text = this.texts.join("\n\n");
+    result.lastText = text;
+  }
+  setPartial(text, stopReason) {
+    this.result.partial = text;
+    this.partialBytes = Buffer.byteLength(text);
+    this.result.stopReason = stopReason;
+  }
+  fits(messageBytes) {
+    if (this.textBytes + messageBytes <= MAX_REPLY_BYTES) return true;
+    this.fail({ kind: "too_large", text: "The reply is larger than 4 MiB." });
+    return false;
+  }
+  startTool(event) {
+    const name = String(event.toolName);
+    this.result.toolCount += 1;
+    if (this.result.tools.length < MAX_TOOL_CALLS) {
+      const call = {
+        name,
+        arguments: JSON.stringify(event.args ?? {}),
+        status: "failed",
+        error: "The tool call did not end."
+      };
+      this.result.tools.push(call);
+      this.runningTools.set(event.toolCallId, call);
+    }
+    this.onProgress?.({ message: `${name} (running)`, isToolTransition: true });
+  }
+  endTool(event) {
+    const status = event.isError ? "failed" : "completed";
+    const call = this.runningTools.get(event.toolCallId);
+    this.runningTools.delete(event.toolCallId);
+    if (call) {
+      call.status = status;
+      if (event.isError) call.error = contentText(event.result.content) || "The tool gave no error text.";
+      else delete call.error;
+    }
+    this.onProgress?.({ message: `${String(event.toolName)} (${status})`, isToolTransition: true });
+  }
+};
 var RpcProcess = class {
   pid;
   exited;
   child;
   limits;
   lineChunks = [];
+  lineBytes = 0;
+  output = Buffer.alloc(0);
   nextId = 1;
   pending = /* @__PURE__ */ new Map();
-  onEvent = null;
-  failTurn = null;
+  current = null;
+  dialogs = [];
+  /** Why pi can take no more commands. */
+  dead = null;
+  started = false;
   state = null;
+  model = null;
+  /** False if pi has no model or replaced the one that the session chose. */
+  modelUsable = false;
+  stopping = null;
   constructor(cmd, args, cwd, limits) {
     this.limits = limits;
     const [exe, ...cmdArgs] = cmd;
@@ -36885,209 +37225,592 @@ var RpcProcess = class {
       stdio: ["pipe", "pipe", "pipe"]
     });
     this.pid = this.child.pid;
+    this.exited = new Promise((resolve) => {
+      const finish = (error62, code) => {
+        if (this.lineBytes > 0) this.keepOutput(Buffer.concat(this.lineChunks));
+        resolve({ error: error62, code, output: this.outputText() });
+      };
+      this.child.on("error", (error62) => {
+        if (this.pid === void 0) finish(error62, null);
+      });
+      this.child.once("close", (code) => finish(null, code));
+      this.child.once("exit", (code) => {
+        setTimeout(() => {
+          finish(null, code);
+          this.child.stdout.destroy();
+          this.child.stderr.destroy();
+        }, DRAIN_MS).unref();
+      });
+    });
+    void this.exited.then((exit) => this.die(this.exitFailure(exit)));
     this.child.stdin.on("error", () => {
     });
-    this.child.stderr.resume();
+    this.child.stderr.on("data", (chunk) => this.keepOutput(chunk));
     this.child.stdout.on("data", (chunk) => this.readChunk(chunk));
-    this.exited = new Promise((resolve) => {
-      this.child.once("error", (error62) => resolve({ error: error62, code: null, output: "" }));
-      this.child.once("close", (code) => resolve({ error: null, code, output: "" }));
-    });
-    void this.exited.then(
-      ({ error: error62, code }) => this.failAll(new Error(`T2: a pi exit is not mapped yet (${error62?.message ?? `code ${code}`})`))
-    );
   }
   async setup(request) {
-    if (Object.values(request).some((v) => v !== void 0)) {
-      throw new Error("T2: setup requests are not built yet");
+    try {
+      return await this.applySetup(request);
+    } catch (err) {
+      return toFailure(err);
     }
-    if (this.state) return { ...this.state, warnings: [] };
+  }
+  async turn(prompt, opts) {
+    if (!this.state) throw new Error(NO_SETUP);
+    const { signal } = opts;
+    const turn = new Turn(this.state.sessionId, opts.onProgress);
+    const { result } = turn;
+    let onAbort = () => {
+    };
+    const aborted2 = new Promise((resolve) => {
+      onAbort = resolve;
+    });
+    signal.addEventListener("abort", onAbort, { once: true });
+    this.current = turn;
+    try {
+      if (!signal.aborted) {
+        await Promise.race([this.converse(prompt, turn), aborted2, turn.failed]);
+        if (signal.aborted) await this.cancel(turn);
+      }
+      if (!signal.aborted) result.failure = turn.judge();
+    } catch (err) {
+      result.failure = toFailure(err);
+      result.end = endOf(result.failure);
+    } finally {
+      signal.removeEventListener("abort", onAbort);
+      this.current = null;
+    }
+    result.aborted = signal.aborted;
+    result.dialogs = this.dialogs;
+    this.dialogs = [];
+    return result;
+  }
+  stop() {
+    this.stopping ??= this.terminate();
+    return this.stopping;
+  }
+  async terminate() {
+    const { termMs, killMs } = this.limits;
+    const second = setTimeout(() => this.child.kill("SIGTERM"), termMs);
+    const last = setTimeout(() => this.child.kill("SIGKILL"), termMs + killMs);
+    this.child.kill("SIGTERM");
+    await this.exited;
+    clearTimeout(second);
+    clearTimeout(last);
+  }
+  async applySetup({ sessionId, model, thinking, skill }) {
+    if (this.dead) throw new Failed(this.dead);
+    let state = this.state ?? await this.readState();
+    if (sessionId !== void 0 && sessionId !== state.sessionId) {
+      throw new Failed({
+        kind: "invalid",
+        text: `session_id "${sessionId}" is not a full session ID; pi opened the session "${state.sessionId}".`
+      });
+    }
+    if (!this.started) {
+      this.modelUsable = this.model !== null && (sessionId === void 0 || await this.isChosenModel(this.model));
+      this.started = true;
+    }
+    if (model === void 0 && !this.modelUsable) throw new Failed(await this.noModel());
+    if (skill !== void 0) await this.checkSkill(skill);
+    const earlier = this.modelUsable && this.model ? { model: this.model, level: state.thinkingLevel } : null;
+    const warnings = [];
+    let changed = false;
+    if (model !== void 0) {
+      const match = resolveModel(model, await this.liveModels());
+      if (!match.ok) throw new Failed({ kind: "no_model", text: match.message });
+      await this.setModel(match);
+      changed = true;
+    }
+    if (thinking !== void 0) {
+      const { levels } = await this.command("get_available_thinking_levels");
+      const match = resolveThinking(thinking, levels);
+      if (!match.ok) {
+        if (changed && earlier) {
+          await this.setModel(earlier.model);
+          await this.command("set_thinking_level", { level: earlier.level });
+        }
+        throw new Failed({ kind: "invalid", text: match.message });
+      }
+      if (match.level !== void 0) {
+        await this.command("set_thinking_level", { level: match.level });
+        changed = true;
+      }
+      if (match.warning !== void 0) warnings.push(match.warning);
+    }
+    if (changed) state = await this.readState();
+    this.state = state;
+    return { ...state, warnings };
+  }
+  async readState() {
     const s = await this.command("get_state");
     const model = s.model;
-    if (!model || model.provider === "unknown") throw new Error("T2: a missing model is not mapped yet");
-    this.state = {
+    this.model = model && model.provider !== "unknown" ? { provider: model.provider, id: model.id } : null;
+    return {
       sessionId: s.sessionId,
       sessionFile: s.sessionFile ?? null,
-      model: displayModel(model),
+      model: this.model ? displayModel(this.model) : "",
       thinkingLevel: s.thinkingLevel,
       warnings: []
     };
-    return this.state;
   }
-  async turn(prompt, opts) {
-    const { state } = this;
-    if (!state) throw new Error("turn needs a successful setup");
-    const result = {
-      end: "settled",
-      aborted: false,
-      handled: false,
-      sessionId: state.sessionId,
-      text: "",
-      lastText: "",
-      partial: "",
-      stopReason: null,
-      usage: null,
-      failure: null,
-      tools: [],
-      toolCount: 0,
-      dialogs: []
+  // If the stored model is gone, pi continues with another one and says so only on stderr.
+  async isChosenModel(model) {
+    const { entries, leafId } = await this.command("get_entries");
+    const byId = new Map(entries.map((entry2) => [entry2.id, entry2]));
+    let entry = byId.get(leafId);
+    while (entry && entry.type !== "model_change") entry = byId.get(entry.parentId);
+    return entry?.provider === model.provider && entry.modelId === model.id;
+  }
+  async liveModels() {
+    return (await this.command("get_available_models")).models;
+  }
+  async noModel() {
+    const live = listOrNone((await this.liveModels()).map(displayModel));
+    const cause = this.model ? `The model of this session is not available, and pi would use ${displayModel(this.model)} instead.` : "pi has no model selected.";
+    return { kind: "no_model", text: `${cause} Live models: ${live}.` };
+  }
+  async setModel({ provider, id }) {
+    await this.command("set_model", { provider, modelId: id });
+    this.modelUsable = true;
+  }
+  async checkSkill(skill) {
+    const { commands } = await this.command("get_commands");
+    const skills = commands.filter(({ name }) => name.startsWith("skill:")).map(({ name }) => name.slice("skill:".length));
+    if (skills.includes(skill)) return;
+    throw new Failed({
+      kind: "invalid",
+      text: `SKILL_NOT_FOUND: pi has no skill "${skill}". Available skills: ${listOrNone(skills)}. pi loads project skills only from a trusted project.`
+    });
+  }
+  async converse(prompt, turn) {
+    let settled = turn.nextSettled(true);
+    const { disposition } = await this.command("prompt", { message: prompt }, null);
+    if (disposition !== "handled") return settled;
+    turn.result.handled = true;
+    for (; ; ) {
+      settled = turn.nextSettled();
+      const s = await this.command("get_state");
+      turn.result.sessionId = s.sessionId;
+      if (s.isStreaming) await settled;
+      else if (s.isCompacting) await sleep(POLL_MS);
+      else return;
+    }
+  }
+  // pi answers `abort` only when it is idle, after the last event of the turn.
+  async cancel(turn) {
+    const timer = setTimeout(
+      () => turn.fail({ kind: "unsettled", text: "pi did not confirm the cancel in time." }),
+      this.limits.settleMs
+    );
+    const settle2 = async () => {
+      this.command("clear_queue").catch(() => {
+      });
+      await this.command("abort");
+      if ([...this.pending.values()].some(({ type }) => type === "prompt")) {
+        throw new Failed({ kind: "unsettled", text: "A command of an extension still ran after the cancel." });
+      }
+      if (turn.result.handled) turn.result.sessionId = (await this.command("get_state")).sessionId;
     };
-    const onAbort = () => this.failTurn?.(new Error("T2: cancel is not built yet"));
     try {
-      const settled = new Promise((resolve, reject) => {
-        this.failTurn = reject;
-        this.onEvent = (event) => {
-          if (event.type === "agent_settled") resolve();
-          else this.readEvent(event, result, opts.onProgress);
-        };
-      });
-      opts.signal.addEventListener("abort", onAbort, { once: true });
-      if (opts.signal.aborted) onAbort();
-      const accepted = this.command("prompt", { message: prompt }).then(({ disposition }) => {
-        if (disposition !== "started") throw new Error(`T2: disposition ${String(disposition)} is not built yet`);
-      });
-      await Promise.all([accepted, settled]);
-      if (result.stopReason === null) throw new Error("T2: a turn without a message is not built yet");
-      return result;
+      await Promise.race([settle2(), turn.failed]);
     } finally {
-      opts.signal.removeEventListener("abort", onAbort);
-      this.onEvent = null;
-      this.failTurn = null;
+      clearTimeout(timer);
     }
   }
-  // T2: a second SIGTERM after termMs, SIGKILL after killMs more.
-  async stop() {
-    this.child.kill("SIGTERM");
-    await this.exited;
-  }
-  readEvent(event, result, onProgress) {
-    if (event.type === "message_update") {
-      const update = event.assistantMessageEvent;
-      if (update.type !== "text_delta") return;
-      result.partial += update.delta;
-      const bytes = Buffer.byteLength(result.partial);
-      onProgress?.({ message: `Receiving response (${bytes} bytes)`, isToolTransition: false });
-      return;
-    }
-    const message = event.message;
-    if (event.type !== "message_end" || message?.role !== "assistant") return;
-    if (message.stopReason !== "stop" || result.stopReason !== null) {
-      this.failTurn?.(new Error(`T2: only one message that ends with stop is built yet, not ${String(message.stopReason)}`));
-      return;
-    }
-    const content = message.content;
-    result.text = content.map((part) => part.type === "text" ? part.text : "").join("");
-    result.lastText = result.text;
-    result.partial = "";
-    result.stopReason = message.stopReason;
-    result.usage = message.usage;
-  }
-  command(type, fields = {}) {
+  command(type, fields = {}, ms = this.limits.commandMs) {
+    if (this.dead) return Promise.reject(new Failed(this.dead));
     const id = `r${this.nextId++}`;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.child.stdin.write(`${JSON.stringify({ id, type, ...fields })}
-`);
+      const onTimeout = () => {
+        this.pending.delete(id);
+        reject(new Failed({ kind: "command", text: `pi did not answer ${type} within ${ms / 1e3} s.` }));
+      };
+      const timer = ms === null ? void 0 : setTimeout(onTimeout, ms);
+      this.pending.set(id, { type, resolve, reject, timer });
+      this.send({ id, type, ...fields });
     });
+  }
+  send(record2) {
+    this.child.stdin.write(`${JSON.stringify(record2)}
+`);
   }
   // Split on LF only: readline also splits on characters that are valid inside JSON strings.
   readChunk(chunk) {
     let start2 = 0;
-    for (let end = chunk.indexOf(10); end !== -1; end = chunk.indexOf(10, start2)) {
-      const line = Buffer.concat([...this.lineChunks, chunk.subarray(start2, end)]).toString("utf8");
-      this.lineChunks = [];
+    while (start2 < chunk.length && !this.dead) {
+      const lf = chunk.indexOf(10, start2);
+      const end = lf === -1 ? chunk.length : lf;
+      this.lineChunks.push(chunk.subarray(start2, end));
+      this.lineBytes += end - start2;
       start2 = end + 1;
+      if (this.lineBytes > MAX_RECORD_BYTES) {
+        this.lineChunks = [];
+        this.lineBytes = 0;
+        return this.die({ kind: "too_large", text: "pi sent a record larger than 64 MiB." });
+      }
+      if (lf === -1) return;
+      const line = Buffer.concat(this.lineChunks);
+      this.lineChunks = [];
+      this.lineBytes = 0;
       this.readLine(line);
     }
-    this.lineChunks.push(chunk.subarray(start2));
   }
   readLine(line) {
-    let record2;
     try {
-      record2 = JSON.parse(line);
+      this.readRecord(JSON.parse(line.toString("utf8")));
     } catch {
-      return this.failAll(new Error("T2: a line that is not JSON is not built yet"));
+      this.keepOutput(line);
+      this.keepOutput(Buffer.from("\n"));
     }
-    if (record2.type === "extension_ui_request") {
-      return this.failAll(new Error("T2: extension dialogs are not built yet"));
-    }
-    if (record2.type !== "response") return this.onEvent?.(record2);
-    const request = this.pending.get(record2.id);
-    this.pending.delete(record2.id);
-    if (record2.success) request?.resolve(record2.data ?? {});
-    else request?.reject(new Error(`T2: a failed command is not mapped yet (${String(record2.error)})`));
   }
-  failAll(err) {
-    this.failTurn?.(err);
-    for (const request of this.pending.values()) request.reject(err);
+  readRecord(record2) {
+    if (record2.type === "extension_ui_request") return this.refuseDialog(record2);
+    if (record2.type !== "response") return this.current?.read(record2);
+    const request = this.pending.get(record2.id);
+    if (!request) return;
+    this.pending.delete(record2.id);
+    clearTimeout(request.timer);
+    if (record2.success) return request.resolve(record2.data ?? {});
+    const kind = request.type === "prompt" ? "rejected" : "command";
+    request.reject(new Failed({ kind, text: `pi refused ${request.type}: ${String(record2.error)}` }));
+  }
+  refuseDialog({ id, method, title }) {
+    if (!DIALOG_METHODS.has(method)) return;
+    this.dialogs.push(String(title ?? method));
+    this.send({ type: "extension_ui_response", id, cancelled: true });
+  }
+  keepOutput(chunk) {
+    this.output = Buffer.concat([this.output, chunk]);
+    if (this.output.length > MAX_OUTPUT_BYTES) this.output = Buffer.from(this.output.subarray(-MAX_OUTPUT_BYTES - 1));
+  }
+  outputText() {
+    const text = this.output.toString("utf8");
+    return (this.output.length > MAX_OUTPUT_BYTES ? text.replace(/^\S*/, "") : text).trim();
+  }
+  exitFailure({ error: error62, code, output: output2 }) {
+    if (error62) return { kind: "spawn", text: error62.message };
+    const session = this.started ? null : SESSION_ERROR.exec(output2);
+    if (session) return { kind: "session", text: session[0] };
+    const how = code === null ? "pi was ended by a signal" : `pi exited with code ${code}`;
+    const text = output2 ? `${how}: ${output2}` : `${how}.`;
+    if (this.started || code !== 0 || this.dialogs.length === 0) return { kind: "exit", text };
+    const titles = this.dialogs.map((title) => `"${title}"`).join(", ");
+    return { kind: "dialog", text: `An extension opened a dialog while pi started: ${titles}. ${text}` };
+  }
+  die(failure2) {
+    this.dead ??= failure2;
+    this.current?.fail(this.dead);
+    for (const { reject, timer } of this.pending.values()) {
+      clearTimeout(timer);
+      reject(new Failed(this.dead));
+    }
     this.pending.clear();
   }
 };
+function endOf({ kind }) {
+  if (kind === "rejected" || kind === "too_large") return kind;
+  return kind === "exit" ? "exited" : "unsettled";
+}
 
 // src/runner.ts
+var SHUTTING_DOWN = "The server is shutting down.";
 var PiRunner = class {
-  live = /* @__PURE__ */ new Set();
+  idleProcesses = countSetting("idle_processes", 1, 0, Number.MAX_SAFE_INTEGER);
+  idleMs = countSetting("idle_ms", 6e5, 1, 2147483647);
+  sessions = /* @__PURE__ */ new Map();
+  /** IDs of the sessions that run a call, also of those without a record. */
+  busy = /* @__PURE__ */ new Set();
+  /** Every process that has not ended. */
+  processes = /* @__PURE__ */ new Set();
+  /** The idle processes, longest idle first. */
+  idle = /* @__PURE__ */ new Set();
   shuttingDown = false;
   async run(rawInput, opts) {
     const startTime = Date.now();
-    if (this.shuttingDown) throw new Error("T4: a call during shutdown is not built yet");
-    if (process.env.PI_SUBAGENT_DEPTH) throw new Error("T4: the loop guard is not built yet");
-    const validated = validateRequest(rawInput);
-    if (!validated.ok) return validated;
-    const req = validated.value;
-    if (req.sessionId !== void 0) throw new Error("T4: follow-ups are not built yet");
-    if (req.timeoutMs !== void 0) throw new Error("T4: timeout_ms is not built yet");
-    if (req.json) throw new Error("T4: json_schema is not built yet");
-    const cmd = parsePiCmd(readSetting("PI_CMD"));
-    if (!cmd.ok) throw new Error(`T4: a malformed pi_cmd is not mapped yet (${cmd.message})`);
-    const mode = sessionMode({
-      readOnly: req.readOnly,
-      taskTypeExplicit: req.taskTypeExplicit,
-      storedMode: null,
-      coldLoad: false
-    });
-    const skill = resolveSkill(req.skill, readSetting("REVIEW_SKILL"), req.taskTypeExplicit);
-    const prompt = buildPrompt({
-      prompt: req.prompt,
-      taskType: req.effectiveTaskTypeDefault,
-      firstTurn: true,
-      skill,
-      digest: req.digest
-    });
-    const pi = start(cmd.cmd, piArgs({ mode, denyExec: req.denyExec }), req.cwdNormalized);
-    this.live.add(pi);
-    try {
-      const state = await pi.setup({ model: req.model, thinking: req.thoughtLevel, skill });
-      if ("kind" in state) throw new Error(`T4: a failed setup is not mapped yet (${state.text})`);
-      const turn = await pi.turn(prompt, opts);
-      if (turn.failure || turn.end !== "settled" || turn.stopReason !== "stop") {
-        throw new Error(`T4: a turn that ends with ${turn.end} and ${turn.stopReason} is not mapped yet`);
-      }
-      return {
-        ok: true,
-        data: {
-          session_id: turn.sessionId,
-          model: state.model,
-          thought_level: state.thinkingLevel,
-          auth_method: "configured",
-          response: turn.text,
-          tool_calls_count: turn.toolCount,
-          ...turnReport(turn, req.verbose),
-          usage: turn.usage,
-          duration_ms: Date.now() - startTime,
-          stop_reason: turn.stopReason
-        }
-      };
-    } finally {
-      await pi.stop();
-      this.live.delete(pi);
-    }
+    const result = await this.admit(rawInput, opts, startTime);
+    (result.ok ? result.data : result.error).duration_ms = Date.now() - startTime;
+    return redactAll(result);
   }
   async shutdown() {
     this.shuttingDown = true;
-    await Promise.all([...this.live].map((pi) => pi.stop()));
+    log("shutdown");
+    await Promise.all([...this.processes].map((live) => this.stop(live)));
+  }
+  /** Checks the call and marks its session as busy, without a wait in between. */
+  async admit(rawInput, opts, startTime) {
+    if (this.shuttingDown) return failed("protocol_error", SHUTTING_DOWN);
+    if (process.env.PI_SUBAGENT_DEPTH) {
+      return failed("invalid_request", "This server runs inside a delegated pi.", { hint: DEPTH_HINT });
+    }
+    const validated = validateRequest(rawInput);
+    if (!validated.ok) return validated;
+    const req = validated.value;
+    const { sessionId } = req;
+    const known = sessionId === void 0 ? void 0 : this.sessions.get(sessionId);
+    const session_id = known?.id ?? null;
+    const cmd = parsePiCmd(readSetting("PI_CMD"));
+    if (!cmd.ok) return failed("protocol_error", cmd.message, { session_id });
+    if (known && req.cwdExplicit !== void 0 && req.cwdExplicit !== known.cwd) {
+      const message = `cwd "${req.cwdExplicit}" is not the directory of the session, "${known.cwd}".`;
+      return failed("invalid_request", message, { session_id });
+    }
+    if (sessionId !== void 0) {
+      if (this.busy.has(sessionId)) {
+        return failed("session_busy", `Session ${sessionId} runs another turn.`, { session_id: sessionId });
+      }
+      this.busy.add(sessionId);
+    }
+    const timeout = new AbortController();
+    const timer = req.timeoutMs === void 0 ? void 0 : setTimeout(() => timeout.abort(), req.timeoutMs);
+    const signal = AbortSignal.any([opts.signal, timeout.signal]);
+    const timedOut = () => signal.aborted && signal.reason === timeout.signal.reason;
+    const call = { req, cmd: cmd.cmd, known, signal, timedOut, onProgress: opts.onProgress, sessionId };
+    try {
+      const result = await this.converse(call);
+      const cancelled = signal.aborted && !timedOut() && !result.ok;
+      log("turn_end", {
+        session_id: call.sessionId,
+        pid: call.live?.pi.pid,
+        duration_ms: Date.now() - startTime,
+        error_code: cancelled ? "cancelled" : result.ok ? null : result.error.error_code
+      });
+      return result;
+    } finally {
+      clearTimeout(timer);
+      if (call.sessionId !== void 0) this.busy.delete(call.sessionId);
+    }
+  }
+  /** Runs one turn. Its process is idle or gone when this returns. */
+  async converse(call) {
+    const { req, known, signal } = call;
+    const session_id = known?.id ?? null;
+    const mode = sessionMode({
+      readOnly: req.readOnly,
+      taskTypeExplicit: req.taskTypeExplicit,
+      storedMode: known?.mode ?? null,
+      coldLoad: req.sessionId !== void 0 && !known
+    });
+    let keep = false;
+    try {
+      const refusal = await this.getProcess(call, mode);
+      if (refusal) return refusal;
+      const live = call.live;
+      const skill = resolveSkill(req.skill, readSetting("REVIEW_SKILL"), req.taskTypeExplicit);
+      const request = { sessionId: req.sessionId, model: req.model, thinking: req.thoughtLevel, skill };
+      const state = await raceAbort(signal, live.pi.setup(request));
+      if ("kind" in state) {
+        if (state.kind !== "session") return this.failedBy(state, { session_id });
+        this.sessions.delete(req.sessionId);
+        return this.failedBy(state);
+      }
+      const { sessionId, sessionFile: file2 } = state;
+      const session = {
+        id: sessionId,
+        cwd: known?.cwd ?? req.cwdNormalized,
+        file: file2,
+        mode,
+        wasLimited: this.wasLimited(call) || mode === "read-only" || req.denyExec,
+        stamp: null,
+        live
+      };
+      call.sessionId = live.sessionId = sessionId;
+      this.busy.add(sessionId);
+      this.sessions.set(sessionId, session);
+      const prompt = buildPrompt({
+        prompt: req.prompt,
+        taskType: req.effectiveTaskTypeDefault,
+        firstTurn: req.sessionId === void 0,
+        skill,
+        digest: req.digest,
+        jsonSchema: req.json?.schema
+      });
+      log("turn_start", { session_id: sessionId, pid: live.pi.pid });
+      const turn = await live.pi.turn(prompt, { signal, onProgress: call.onProgress });
+      session.stamp = stampOf(file2);
+      if (session.stamp === null) this.sessions.delete(sessionId);
+      keep = turn.end === "settled" && turn.sessionId === sessionId && session.stamp !== null;
+      return this.judge(call, state, turn, session.stamp === null ? null : sessionId);
+    } catch (err) {
+      if (!signal.aborted) throw err;
+      return this.interrupted(call, { session_id });
+    } finally {
+      if (call.live && !(keep && this.pool(call.live))) await this.stop(call.live);
+    }
+  }
+  /** Nothing is known about a session from before this server. */
+  wasLimited({ req, known }) {
+    return known ? known.wasLimited : req.sessionId !== void 0;
+  }
+  /** Sets the process of the call, or returns why there is none. */
+  async getProcess(call, mode) {
+    const { req, known, signal } = call;
+    const session_id = known?.id ?? null;
+    const { denyExec } = req;
+    const flags = piArgs({ mode, denyExec }).join(" ");
+    if (known) {
+      const { live: live2 } = known;
+      if (this.unpool(live2) && live2.flags === flags && stampOf(known.file) === known.stamp) {
+        call.live = live2;
+        return;
+      }
+      await raceAbort(signal, this.stop(live2));
+    }
+    signal.throwIfAborted();
+    if (this.shuttingDown) return failed("protocol_error", SHUTTING_DOWN, { session_id });
+    const cwd = known?.cwd ?? req.cwdNormalized;
+    if (!isUsableDir(cwd)) {
+      return failed("invalid_request", `The directory "${cwd}" does not exist or cannot be entered.`, { session_id });
+    }
+    const session = known?.file && stampOf(known.file) !== null ? known.file : req.sessionId;
+    const pi = start(call.cmd, piArgs({ mode, denyExec, session, wasLimited: this.wasLimited(call) }), cwd);
+    const live = { pi, flags, sessionId: req.sessionId ?? null };
+    call.live = live;
+    if (known) known.live = live;
+    this.processes.add(live);
+    log("start", { session_id: live.sessionId, pid: pi.pid });
+    void pi.exited.then(() => {
+      this.processes.delete(live);
+      if (!this.unpool(live)) return;
+      live.stopped = Promise.resolve();
+      log("stop", { session_id: live.sessionId, pid: pi.pid, error_code: "protocol_error" });
+    });
+  }
+  /** Makes a process idle. False if it has ended or the server is shutting down. */
+  pool(live) {
+    if (this.shuttingDown || !this.processes.has(live)) return false;
+    this.idle.add(live);
+    live.idleTimer = setTimeout(() => void this.stop(live), this.idleMs);
+    for (const longest of this.idle) {
+      if (this.idle.size <= this.idleProcesses) break;
+      void this.stop(longest);
+    }
+    return true;
+  }
+  /** Takes a process out of the pool. False if it was not idle. */
+  unpool(live) {
+    clearTimeout(live.idleTimer);
+    return this.idle.delete(live);
+  }
+  stop(live) {
+    this.unpool(live);
+    const startTime = Date.now();
+    live.stopped ??= live.pi.stop().then(
+      () => log("stop", { session_id: live.sessionId, pid: live.pi.pid, duration_ms: Date.now() - startTime })
+    );
+    return live.stopped;
+  }
+  judge(call, state, turn, session_id) {
+    const { req } = call;
+    const { usage, failure: failure2 } = turn;
+    const report = turnReport(turn, req.verbose);
+    const warnings = [...state.warnings, ...report.warnings ?? []];
+    if (turn.sessionId !== state.sessionId) {
+      warnings.push(`The prompt moved pi to the session ${turn.sessionId}. This session continues without that change.`);
+    }
+    const extra = { session_id, usage, ...report, ...warnings.length > 0 && { warnings } };
+    const partial2 = [turn.text, turn.partial].filter(Boolean).join("\n\n");
+    const withPartial = partial2 ? { ...extra, partial_response: partial2 } : extra;
+    if (turn.aborted) return this.interrupted(call, call.timedOut() ? withPartial : extra);
+    if (failure2) return this.failedBy(failure2, ["model", "exit"].includes(failure2.kind) ? withPartial : extra);
+    const stop_reason = turn.stopReason ?? "handled";
+    if (stop_reason === "length") warnings.push("The reply was cut off at the output limit of the model.");
+    if (stop_reason === "toolUse") {
+      const name = turn.toolCount === turn.tools.length ? `The tool ${turn.tools.at(-1)?.name}` : "A tool";
+      warnings.push(`${name} ended the run, so the model gave no final reply.`);
+    }
+    if (stop_reason === "handled") warnings.push("pi handled the prompt itself, so there is no reply of a model.");
+    else if (!turn.text.trim()) warnings.push("The reply has no text.");
+    if (warnings.length > 0) extra.warnings = warnings;
+    const check2 = req.json && checkJsonReply(turn.lastText, req.json.validate);
+    if (check2 && !check2.ok) return failed("schema_mismatch", check2.message, extra);
+    return {
+      ok: true,
+      data: {
+        ...extra,
+        model: state.model,
+        thought_level: state.thinkingLevel,
+        auth_method: "configured",
+        response: turn.text,
+        tool_calls_count: turn.toolCount,
+        ...check2 && { structured_output: check2.value },
+        duration_ms: 0,
+        stop_reason
+      }
+    };
+  }
+  failedBy(failure2, extra) {
+    if (this.shuttingDown) return failed("protocol_error", SHUTTING_DOWN, extra);
+    const { error_code, hint } = classifyError(failure2);
+    return failed(error_code, failure2.text, { hint, ...extra });
+  }
+  interrupted(call, extra) {
+    const timedOut = call.timedOut();
+    log("cancel", {
+      session_id: call.sessionId,
+      pid: call.live?.pi.pid,
+      error_code: timedOut ? "timeout" : "cancelled"
+    });
+    return timedOut ? failed("timeout", `pi_run timed out after ${call.req.timeoutMs} ms.`, extra) : failed("protocol_error", "The client cancelled pi_run.", extra);
   }
 };
+function failed(error_code, message, extra = {}) {
+  const error62 = { error_code, message, hint: ERROR_HINTS[error_code], session_id: null, usage: null, duration_ms: 0 };
+  return { ok: false, error: { ...error62, ...extra } };
+}
+async function raceAbort(signal, promise2) {
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    promise2.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+function stampOf(file2) {
+  try {
+    const { size, mtimeNs } = import_node_fs.default.statSync(file2, { bigint: true });
+    return `${size} ${mtimeNs}`;
+  } catch {
+    return null;
+  }
+}
+function isUsableDir(dir) {
+  try {
+    import_node_fs.default.accessSync(dir, import_node_fs.default.constants.X_OK);
+    return import_node_fs.default.statSync(dir).isDirectory();
+  } catch {
+    return false;
+  }
+}
+function countSetting(name, fallback, min, max) {
+  const { value, warning } = parseCount(readSetting(name.toUpperCase()), fallback, min, max);
+  if (warning) process.stderr.write(`[pi-subagent] ${name}: ${warning}
+`);
+  return value;
+}
+function redactAll(value) {
+  if (typeof value === "string") return redactSecrets(value);
+  if (Array.isArray(value)) return value.map(redactAll);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [redactSecrets(key), redactAll(item)]));
+}
+function log(event, fields = {}) {
+  const file2 = readSetting("LOG_FILE");
+  if (!file2) return;
+  const line = {
+    ts: (/* @__PURE__ */ new Date()).toISOString(),
+    event,
+    session_id: fields.session_id ?? null,
+    pid: fields.pid ?? null,
+    duration_ms: fields.duration_ms ?? null,
+    error_code: fields.error_code ?? null
+  };
+  try {
+    import_node_fs.default.appendFileSync(file2, `${JSON.stringify(redactAll(line))}
+`);
+  } catch {
+  }
+}
 
 // package.json
 var package_default = {
@@ -37254,6 +37977,7 @@ async function shutdownAndExit() {
   exiting = true;
   try {
     await runner.shutdown();
+    await new Promise((resolve) => setImmediate(resolve));
     process.exit(0);
   } catch (err) {
     process.stderr.write(`[pi-subagent] Shutdown error: ${String(err)}
