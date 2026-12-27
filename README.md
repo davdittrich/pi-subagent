@@ -209,6 +209,9 @@ the `cwd` to pass.
 
 `session_id` is `null` in the result if pi stored no session.
 
+An extension cannot move pi to another session. The server refuses `newSession`,
+`fork` and `switchSession` of an extension, and a warning says so.
+
 Two programs must not write to one session file. The server checks the file size
 and time, but that check does not cover every case. A second call on a running
 session gives `session_busy`.
@@ -298,7 +301,7 @@ sets the options, so the environment variable is the only way to set one.
 
 | Setting | Environment variable | Default | Meaning |
 | --- | --- | --- | --- |
-| `pi_cmd` | `PI_SUBAGENT_PI_CMD` | `["pi"]` | JSON array: the command that starts pi. The server adds its flags. A wrapper script must use `exec`, so that signals reach pi. |
+| `pi_cmd` | `PI_SUBAGENT_PI_CMD` | `["pi"]` | JSON array: the command that starts pi. The server adds its flags. The command must be able to read the server's directory, because pi loads an extension from it. A wrapper script must use `exec`, so that signals reach pi. |
 | `idle_processes` | `PI_SUBAGENT_IDLE_PROCESSES` | `1` | Idle pi processes to keep per MCP server. An integer from 0. |
 | `idle_ms` | `PI_SUBAGENT_IDLE_MS` | `600000` | Time until an idle process stops. An integer from 1 to 2147483647. |
 | `review_skill` | `PI_SUBAGENT_REVIEW_SKILL` | none | Skill for `review` calls that name none. A name that pi cannot load gives `invalid_request`. |

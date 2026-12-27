@@ -46,7 +46,17 @@ const EXTENSION = `export default function (pi) {
   pi.registerTool({ name: "fin", label: "fin", description: "finish", parameters: { type: "object", properties: {} },
     execute: async () => ({ content: [{ type: "text", text: "done" }], details: undefined, terminate: true }) });
   pi.registerCommand("indep", { description: "starts a run", handler: async () => { pi.sendUserMessage("from the command"); } });
-  pi.registerCommand("fresh", { description: "new session", handler: async (_args, ctx) => { await ctx.newSession(); } });
+  pi.registerCommand("move", { description: "leaves the session", handler: async (args, ctx) => {
+    if (args === "new") await ctx.newSession();
+    else if (args === "fork") await ctx.fork(ctx.sessionManager.getEntries().find((e) => e.message?.role === "user").id);
+    else await ctx.switchSession(args);
+    moved();
+  } });
+  let moved = () => {};
+  const move = () => pi.sendUserMessage("/move new", { expandPromptTemplates: true });
+  // pi waits for this handler before it reads its input.
+  if (process.env.PROBE_MOVE === "start") pi.on("session_start", ({ reason }) => reason === "startup" && new Promise((resolve) => { moved = resolve; move(); }));
+  if (process.env.PROBE_MOVE === "late") pi.on("agent_settled", move);
   const swap = async (ctx) => { await pi.setModel(ctx.modelRegistry.find("mock", "think-model")); pi.setThinkingLevel("high"); };
   pi.registerCommand("swap", { description: "changes the model", handler: async (_args, ctx) => swap(ctx) });
   pi.on("tool_execution_end", async (event, ctx) => { if (event.toolName === "read") await swap(ctx); });
@@ -677,19 +687,56 @@ describe("pi_run against the real pi", { skip, concurrency: 4 }, () => {
       }),
     ));
 
-  it("names the new session when an extension command moves pi, and stops that pi", TEST, () =>
+  it("keeps pi on its session when an extension command would move it", TEST, () =>
     inWorld({}, (w) =>
-      connect(w, async (client) => {
-        w.agentFile("extensions/probe.ts", EXTENSION);
-        const { session_id } = await ok(client, w, { prompt: "one" });
-        const result = await ok(client, w, { prompt: "/fresh", session_id });
-        assert.equal(result.stop_reason, "handled");
-        assert.equal(result.session_id, session_id);
-        const ids = result.warnings.join("\n").match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g) ?? [];
-        assert.ok(ids.some((id: string) => id !== session_id), JSON.stringify(result.warnings));
-        await until("the end of the moved pi", () => !alive(w.starts()[0]!.pid), 4000);
-        assert.equal(w.mock.requests.length, 1);
-      }),
+      connect(
+        w,
+        async (client) => {
+          w.agentFile("extensions/probe.ts", EXTENSION);
+          const other = await ok(client, w, { prompt: "other" });
+          const { session_id } = await ok(client, w, { prompt: "one" });
+          for (const to of ["new", "fork", sessionFile(w, other.session_id)]) {
+            const result = await ok(client, w, { prompt: `/move ${to}`, session_id });
+            assert.equal(result.stop_reason, "handled");
+            assert.match(result.warnings.join("\n"), /refused to leave this session/);
+          }
+          await ok(client, w, { prompt: "two", session_id });
+          assert.match(fs.readFileSync(sessionFile(w, session_id), "utf8"), /"two"/);
+          assert.equal(w.starts().length, 2);
+        },
+        { PI_SUBAGENT_IDLE_PROCESSES: "2" },
+      ),
+    ));
+
+  it("keeps pi on its session when an extension would move it after the turn", TEST, () =>
+    inWorld({}, (w) =>
+      connect(
+        w,
+        async (client) => {
+          w.agentFile("extensions/probe.ts", EXTENSION);
+          const { session_id } = await ok(client, w, { prompt: "one" });
+          // The move comes after the result. Without the refusal, it took less than 0.5 s.
+          await sleep(1000);
+          const result = await ok(client, w, { prompt: "two", session_id });
+          assert.match(fs.readFileSync(sessionFile(w, session_id), "utf8"), /"two"/);
+          assert.match(result.warnings.join("\n"), /refused to leave this session/);
+        },
+        { PROBE_MOVE: "late" },
+      ),
+    ));
+
+  it("starts pi when an extension would move it at the start", TEST, () =>
+    inWorld({}, (w) =>
+      connect(
+        w,
+        async (client) => {
+          w.agentFile("extensions/probe.ts", EXTENSION);
+          const result = await ok(client, w, { prompt: "one" });
+          assert.match(result.warnings.join("\n"), /refused to leave this session/);
+          assert.match(fs.readFileSync(sessionFile(w, result.session_id), "utf8"), /one/);
+        },
+        { PROBE_MOVE: "start" },
+      ),
     ));
 
   for (const [what, prompt] of [

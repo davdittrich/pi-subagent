@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
@@ -526,7 +527,8 @@ describe("sessionMode", () => {
 });
 
 describe("piArgs", () => {
-  const head = ["--mode", "rpc", "--exclude-tools"];
+  const guard = fileURLToPath(new URL("../src/one-session.js", import.meta.url));
+  const head = ["--mode", "rpc", "-e", guard, "--exclude-tools"];
   const readers = ["--tools", "+read,+grep,+find,+ls"];
   const readOnly = [...head, "mcp__*__pi_run,bash,powershell,edit,write", ...readers];
   const noShell = [...head, "mcp__*__pi_run,bash,powershell", ...readers];
@@ -540,7 +542,7 @@ describe("piArgs", () => {
 
   it("adds the tools that a session lost, as far as the call allows them", () => {
     const tools = (mode: "read-only" | "read-write", denyExec: boolean, lost: string[]) =>
-      piArgs({ mode, denyExec, session: "s", lost })[5];
+      piArgs({ mode, denyExec, session: "s", lost })[7];
     const all = removedTools("read-only", false);
     const shell = removedTools("read-write", true);
     assert.equal(tools("read-write", false, all), "+edit,+write,+bash");

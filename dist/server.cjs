@@ -38290,6 +38290,7 @@ function removedTools(mode, denyExec) {
   if (mode === "read-only") return ["edit", "write", "bash"];
   return denyExec ? ["bash"] : [];
 }
+var ONE_SESSION = import_node_path.default.join(__dirname, "../src/one-session.js");
 function piArgs(a) {
   const readOnly = a.mode === "read-only";
   const excluded = ["mcp__*__pi_run"];
@@ -38298,7 +38299,7 @@ function piArgs(a) {
   const added = readOnly || a.denyExec ? ["+read", "+grep", "+find", "+ls"] : [];
   const removed = removedTools(a.mode, a.denyExec);
   for (const name of a.lost ?? []) if (!removed.includes(name)) added.push(`+${name}`);
-  const args = ["--mode", "rpc", "--exclude-tools", excluded.join(",")];
+  const args = ["--mode", "rpc", "-e", ONE_SESSION, "--exclude-tools", excluded.join(",")];
   if (added.length > 0) args.push("--tools", added.join(","));
   if (a.session !== void 0) args.push("--session", a.session);
   return args;
@@ -39245,7 +39246,7 @@ var package_default = {
   },
   scripts: {
     typecheck: "tsc --noEmit",
-    build: "esbuild src/server.ts --bundle --platform=node --format=cjs --target=node22 --outfile=dist/server.cjs",
+    build: "esbuild src/server.ts --bundle --platform=node --format=cjs --target=node22 --define:import.meta.dirname=__dirname --outfile=dist/server.cjs",
     pretest: "npm run build",
     test: "tsx --test tests/*.test.ts",
     ci: "npm run typecheck && npm test",

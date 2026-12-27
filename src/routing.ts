@@ -575,6 +575,9 @@ export function removedTools(mode: SessionMode, denyExec: boolean): string[] {
   return denyExec ? ["bash"] : [];
 }
 
+/** A pi extension that keeps pi on its session. The path fits the bundle in dist/ and the sources. */
+const ONE_SESSION = path.join(import.meta.dirname, "../src/one-session.js");
+
 /**
  * The flags after the pi command. `session` is a session file path or ID.
  * `lost`: tools that the session runs without. pi stores that, so they must be added again.
@@ -587,7 +590,7 @@ export function piArgs(a: { mode: SessionMode; denyExec: boolean; session?: stri
   const added = readOnly || a.denyExec ? ["+read", "+grep", "+find", "+ls"] : [];
   const removed = removedTools(a.mode, a.denyExec);
   for (const name of a.lost ?? []) if (!removed.includes(name)) added.push(`+${name}`);
-  const args = ["--mode", "rpc", "--exclude-tools", excluded.join(",")];
+  const args = ["--mode", "rpc", "-e", ONE_SESSION, "--exclude-tools", excluded.join(",")];
   if (added.length > 0) args.push("--tools", added.join(","));
   if (a.session !== undefined) args.push("--session", a.session);
   return args;

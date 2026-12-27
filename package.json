@@ -11,7 +11,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "esbuild src/server.ts --bundle --platform=node --format=cjs --target=node22 --outfile=dist/server.cjs",
+    "build": "esbuild src/server.ts --bundle --platform=node --format=cjs --target=node22 --define:import.meta.dirname=__dirname --outfile=dist/server.cjs",
     "pretest": "npm run build",
     "test": "tsx --test tests/*.test.ts",
     "ci": "npm run typecheck && npm test",

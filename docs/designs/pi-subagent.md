@@ -142,7 +142,7 @@ Claude Code / Codex / agy
   runner.ts    sessions, idle pool, mapping of a turn to a tool result
         |
   rpc.ts       one pi process: start, setup, one whole turn, stop
-        | JSON lines over stdio
+        | JSON lines over stdio; pi loads one-session.js with -e
         v
   pi --mode rpc   (one process per live session)
         |
@@ -176,7 +176,7 @@ pi fixes its tools when it starts, so the mode becomes flags.
 
 | Mode | Flags added to `pi --mode rpc` |
 | --- | --- |
-| Every mode | `--exclude-tools` with `mcp__*__pi_run` |
+| Every mode | `-e src/one-session.js`; `--exclude-tools` with `mcp__*__pi_run` |
 | `deny_exec` | also exclude `bash,powershell`; add `--tools +read,+grep,+find,+ls` |
 | Read-only | also exclude `bash,powershell,edit,write`; add `--tools +read,+grep,+find,+ls` |
 
@@ -244,9 +244,9 @@ because pi 1.12.0 offers `+powershell` to the model on Linux too (tested).
    compaction, so read `get_state`. While it reports `isStreaming`, wait for
    `agent_settled` and read it again. While it reports `isCompacting`, read it
    again every 100 ms, because pi sends no event at the end of a branch summary.
-   The turn has settled when both are false. An extension command can also move
-   pi to another session without any sign (tested with `ctx.newSession`). After
-   a handled prompt has settled, compare the `sessionId` once more.
+   The turn has settled when both are false. After a handled prompt has settled,
+   compare the `sessionId` once more, because a pi without the events of
+   "One session per process" can move to another session without any sign.
 6. **Judge** the turn by the table in "Results", because pi reports model errors
    as ordinary messages.
 7. **Finish.** If the turn settled, record the size and modification time of the
@@ -336,6 +336,19 @@ so the plugin does not depend on a small model to follow that request.
    text (tested).
 
 The error replaces the siblings' `SKILL_NOT_FOUND` reply.
+
+### One session per process
+
+The server reserves a session by its ID and starts one pi for it. An extension
+can call `newSession`, `fork` or `switchSession`. After such a move, two
+processes could write to one session, or the next prompt could go to the wrong
+one (tested).
+
+So pi loads the server's own extension `src/one-session.js`. It cancels
+`session_before_switch` and `session_before_fork`, also when the move comes
+after the end of a turn or at the start of pi (tested). It also opens a dialog,
+which the server cancels and names in a warning. The extension does not wait for
+that dialog, because pi reads its input only after the handlers of its start.
 
 ### Idle pool
 
@@ -500,7 +513,7 @@ default.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `pi_cmd` | `["pi"]` | JSON array: the command that starts pi. The server adds its flags. A wrapper script must use `exec`, so that signals reach pi. |
+| `pi_cmd` | `["pi"]` | JSON array: the command that starts pi. The server adds its flags. The command must be able to read the server's directory, because pi loads an extension from it. A wrapper script must use `exec`, so that signals reach pi. |
 | `idle_processes` | `1` | Idle pi processes to keep per MCP server; an integer from 0 |
 | `idle_ms` | `600000` | Time until an idle process stops; an integer from 1 to 2147483647 |
 | `review_skill` | none | Skill for `review` calls that name none. A name that pi cannot load gives `invalid_request`. |
@@ -657,9 +670,8 @@ drafter states the reason, and the author approved the resulting plan.
 
 * **Pros**: A change between read-only and read-write would keep the prompt
   cache, because the tool list stays the same. No restart.
-* **Cons**: The plugin must ship and load its own pi extension, which depends on
-  pi's extension interface. The model sees tools that always fail, which can
-  mislead small local models.
+* **Cons**: The rules for tools would depend on pi's extension interface. The
+  model sees tools that always fail, which can mislead small local models.
 * **Reason for Rejection**: The author accepted removal of tools by flag as best
   effort. Worth another look if mode changes within a session turn out to be
   common.
@@ -754,7 +766,7 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
      in "Start flags". `removedTools` names the tools that a later call can get
      back. These two are the only places that name pi's tools. The excluded
      names form one comma-separated list. For read-only mode the array is
-     `--mode`, `rpc`, `--exclude-tools`,
+     `--mode`, `rpc`, `-e`, the path of `one-session.js`, `--exclude-tools`,
      `mcp__*__pi_run,bash,powershell,edit,write`, `--tools`,
      `+read,+grep,+find,+ls`.
    * `resolveModel`: try in this order: exact `provider/id`, exact plain ID,
@@ -1046,7 +1058,7 @@ then `PiProcess` before `pi_run`.
 | 5 Speed | | Follow-up keeps the process ID and sends no setup command; restart uses the same flags | Follow-up sends the same prompt start |
 | 6 Sessions | | Changed session file, two calls at once on an ID that the server does not know, another `cwd`, crash in a turn, `moved`, no session file | Resume after an idle stop and after a server restart; both session messages of pi; partial and path-like ID; two sessions at once |
 | 7 Cancel | Ignored `abort`, a command that still runs at `abort`, ignored SIGTERM | Cancel during start; shutdown during start and with an ignored SIGTERM | Cancel; timeout with partial text; a shell `sleep` is gone after `abort` and after two SIGTERM; pi with an MCP server that ignores SIGTERM ends within 3.5 s |
-| 8 Errors | Bad lines, split characters, both size limits, no answer to a command, dialog in a turn and at start | Each row of "Results"; missing `cwd`; missing `pi`; pi stopped after `rejected` and `too_large`; no key in results or log, also at a cut | 401, 429, model server down, no model, broken extension, tool that ends the run, extension commands that start a run or a new session |
+| 8 Errors | Bad lines, split characters, both size limits, no answer to a command, dialog in a turn and at start | Each row of "Results"; missing `cwd`; missing `pi`; pi stopped after `rejected` and `too_large`; no key in results or log, also at a cut | 401, 429, model server down, no model, broken extension, tool that ends the run, extension commands that start a run, refused moves to another session |
 | 9 Loop | | Refusal when `PI_SUBAGENT_DEPTH` is set and not empty | `mcp__*__pi_run` is not offered; another tool of the same MCP server is. That server has `"exposure": "direct"` |
 
 A test for something that must be absent also runs the opposite case. For

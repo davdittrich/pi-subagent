@@ -165,7 +165,7 @@ describe("contract", { concurrency: 4 }, () => {
   it("never approves project folders for pi", TEST, () =>
     withServer({}, async ({ ok, starts }) => {
       await ok({});
-      assert.deepEqual(starts()[0]!.args, ["--mode", "rpc", "--exclude-tools", READ_WRITE]);
+      assert.deepEqual(starts()[0]!.args, ["--mode", "rpc", "-e", path.resolve("src/one-session.js"), "--exclude-tools", READ_WRITE]);
     }));
 });
 
