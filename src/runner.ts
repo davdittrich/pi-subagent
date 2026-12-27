@@ -160,7 +160,7 @@ export class PiRunner {
     });
     let keep = false;
     try {
-      const refusal = await this.getProcess(call, piArgs({ mode, denyExec: req.denyExec }));
+      const refusal = await this.getProcess(call, mode);
       if (refusal) return refusal;
       const live = call.live!;
 
@@ -205,10 +205,11 @@ export class PiRunner {
   }
 
   /** Sets the process of the call, or returns why there is none. */
-  private async getProcess(call: Call, args: string[]): Promise<PiRunResult | undefined> {
+  private async getProcess(call: Call, mode: SessionMode): Promise<PiRunResult | undefined> {
     const { req, known, signal } = call;
     const session_id = known?.id ?? null;
-    const flags = args.join(" ");
+    const { denyExec } = req;
+    const flags = piArgs({ mode, denyExec }).join(" ");
     if (known) {
       const { live } = known;
       // A file that changed holds turns that the live process does not know, and it would drop them.
@@ -228,7 +229,7 @@ export class PiRunner {
     }
     // Without the file, pi looks the ID up and reports that the session is unknown.
     const session = known?.file && stampOf(known.file) !== null ? known.file : req.sessionId;
-    const pi = start(call.cmd, session === undefined ? args : [...args, "--session", session], cwd);
+    const pi = start(call.cmd, piArgs({ mode, denyExec, session }), cwd);
     const live: Live = { pi, flags, sessionId: req.sessionId ?? null };
     call.live = live;
     if (known) known.live = live;
