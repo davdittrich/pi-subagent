@@ -455,10 +455,9 @@ export function resolveModel(
 
 // `level` is set only if pi must change it. `supported` belongs to the current model; ["off"] means no thinking.
 export function resolveThinking(
-  requested: string | undefined,
+  requested: string,
   supported: readonly string[],
 ): { ok: true; level?: string; warning?: string } | { ok: false; message: string } {
-  if (requested === undefined) return { ok: true };
   if (supported.length === 1 && supported[0] === "off") {
     if (requested === "off") return { ok: true };
     return { ok: true, warning: `thought_level "${requested}" was ignored: the model has no thinking.` };

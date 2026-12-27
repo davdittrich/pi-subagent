@@ -38171,7 +38171,6 @@ function resolveModel(requested, live) {
   return notFound(`Model "${requested}" was not found in live models.`);
 }
 function resolveThinking(requested, supported) {
-  if (requested === void 0) return { ok: true };
   if (supported.length === 1 && supported[0] === "off") {
     if (requested === "off") return { ok: true };
     return { ok: true, warning: `thought_level "${requested}" was ignored: the model has no thinking.` };

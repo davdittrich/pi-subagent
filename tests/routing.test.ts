@@ -382,11 +382,9 @@ describe("resolveThinking", () => {
   const levels = ["off", "low", "high"];
 
   it("changes a level only on request", () => {
-    assert.deepEqual(resolveThinking(undefined, levels), { ok: true });
     assert.deepEqual(resolveThinking("high", levels), { ok: true, level: "high" });
     assert.deepEqual(resolveThinking("off", levels), { ok: true, level: "off" });
     assert.deepEqual(resolveThinking("off", ["off"]), { ok: true });
-    assert.deepEqual(resolveThinking(undefined, ["off"]), { ok: true });
   });
 
   it("warns for a model without thinking", () => {

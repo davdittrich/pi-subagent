@@ -751,9 +751,9 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
      fields, because `set_model` takes two and a plain ID can hold a slash.
      Display a model as `provider/id`. A plain ID or an exact name that several
      providers have is ambiguous.
-   * `resolveThinking`: without a request, change nothing. If the model's list
-     of levels is `["off"]`, it has no thinking: another requested level gives a
-     warning. The result's `thought_level` is pi's own value, here `off`.
+   * `resolveThinking`: if the model's list of levels is `["off"]`, it has no
+     thinking: another requested level gives a warning. The result's
+     `thought_level` is pi's own value, here `off`.
    * `buildPrompt`: join the parts in the order of step 4. pi expands `/skill:`
      only at the start of the prompt. The search hint is: "If you have a web
      search or fetch tool, use it to verify current facts and include source
