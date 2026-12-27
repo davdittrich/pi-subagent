@@ -123,6 +123,9 @@ const DIGEST_CONTRACT =
 
 const SKILL_NAME = /^[A-Za-z0-9_.:-]{1,100}$/;
 
+// pi also takes a file path or the start of an ID, so two callers could run two processes on one session.
+const SESSION_ID = /^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$/;
+
 export function resolveSkill(
   requested: string | undefined,
   envReviewSkill: string | undefined,
@@ -150,7 +153,7 @@ export function appendOutputContract(
 }
 
 export function parseJsonReply(text: string): unknown | undefined {
-  const t = text.trim().replace(/^```json\s*\n?([\s\S]*?)\n?```$/, "$1");
+  const t = text.trim().replace(/^```(?:json)?\s*\n?([\s\S]*?)\n?```$/, "$1");
   try {
     return JSON.parse(t);
   } catch {
@@ -203,13 +206,12 @@ export function validateRequest(
 
   let sessionId: string | undefined;
   if (obj.session_id !== undefined) {
-    if (
-      typeof obj.session_id !== "string" ||
-      obj.session_id.trim().length === 0
-    ) {
-      return invalidError("session_id must be a non-empty string when set.");
+    if (typeof obj.session_id !== "string" || !SESSION_ID.test(obj.session_id)) {
+      return invalidError(
+        "session_id must be letters, digits, '.', '_' or '-', with a letter or digit at both ends.",
+      );
     }
-    throw new Error("T3: the session_id pattern is not built yet");
+    sessionId = obj.session_id;
   }
 
   let taskTypeExplicit: TaskType | undefined;
@@ -369,7 +371,9 @@ export type TurnReport = Pick<PiRunSuccess, "tool_calls" | "tool_errors" | "warn
 
 // An extension dialog that the server cancelled is otherwise invisible.
 export function refusalWarning(titles: readonly string[]): string {
-  throw new Error("T3: refusalWarning is not built yet");
+  const shown = titles.slice(0, 10).map((t) => clip(t, 100)).join(", ");
+  const more = titles.length > 10 ? ` +${titles.length - 10} more` : "";
+  return `Cancelled an extension dialog: ${shown}${more}. pi may have refused a tool call or ended its turn early.`;
 }
 
 /** Per-turn report shared by the success result and the errors. */
@@ -377,10 +381,18 @@ export function turnReport(
   turn: { tools: readonly ToolCall[]; dialogs: readonly string[] },
   verbose: boolean,
 ): TurnReport {
-  if (verbose || turn.tools.length > 0 || turn.dialogs.length > 0) {
-    throw new Error("T3: turnReport is not built yet");
+  const report: TurnReport = {};
+  if (verbose) {
+    report.tool_calls = turn.tools.map((t) => ({ kind: t.name, title: clip(t.arguments, 100), status: t.status }));
   }
-  return {};
+  const toolErrors = summarizeToolErrors(
+    turn.tools
+      .filter((t) => t.status === "failed")
+      .map((t) => ({ tool: t.name, error: clip(t.error ?? "failed", 200) })),
+  );
+  if (toolErrors.length > 0) report.tool_errors = toolErrors;
+  if (turn.dialogs.length > 0) report.warnings = [refusalWarning(turn.dialogs)];
+  return report;
 }
 
 /** A model as pi lists it. */
@@ -398,7 +410,25 @@ export function resolveModel(
   requested: string,
   live: readonly LiveModel[],
 ): { ok: true; provider: string; id: string } | { ok: false; message: string } {
-  throw new Error("T3: resolveModel is not built yet");
+  const notFound = (problem: string) => ({
+    ok: false as const,
+    message: `${problem} Live models: ${live.map(displayModel).join(", ") || "none"}.`,
+  });
+  const needle = requested.toLowerCase();
+  const rules: ((m: LiveModel) => boolean)[] = [
+    (m) => displayModel(m) === requested,
+    (m) => m.id === requested,
+    (m) => m.name === requested,
+    (m) => m.id.toLowerCase().includes(needle) || m.name.toLowerCase().includes(needle),
+  ];
+  for (const rule of rules) {
+    const [first, ...others] = live.filter(rule);
+    if (!first) continue;
+    if (others.length === 0) return { ok: true, provider: first.provider, id: first.id };
+    const matches = [first, ...others].map(displayModel).join(", ");
+    return notFound(`Model "${requested}" is ambiguous: it matches ${matches}.`);
+  }
+  return notFound(`Model "${requested}" was not found in live models.`);
 }
 
 // `level` is set only if pi must change it. `supported` belongs to the current model; ["off"] means no thinking.
@@ -406,8 +436,20 @@ export function resolveThinking(
   requested: string | undefined,
   supported: readonly string[],
 ): { ok: true; level?: string; warning?: string } | { ok: false; message: string } {
-  throw new Error("T3: resolveThinking is not built yet");
+  if (requested === undefined) return { ok: true };
+  if (supported.length === 1 && supported[0] === "off") {
+    if (requested === "off") return { ok: true };
+    return { ok: true, warning: `thought_level "${requested}" was ignored: the model has no thinking.` };
+  }
+  if (supported.includes(requested)) return { ok: true, level: requested };
+  return {
+    ok: false,
+    message: `thought_level "${requested}" is not supported by the active model. Live values: ${supported.join(", ")}.`,
+  };
 }
+
+const SEARCH_HINT =
+  "If you have a web search or fetch tool, use it to verify current facts and include source URLs. If you have none, say so in your first line.";
 
 /** The whole prompt of a turn, in the order that pi needs: it expands /skill: only at the start. */
 export function buildPrompt(a: {
@@ -418,13 +460,15 @@ export function buildPrompt(a: {
   digest: boolean;
   jsonSchema?: Record<string, unknown>;
 }): string {
-  if (a.skill || (a.firstTurn && a.taskType === "search")) {
-    throw new Error("T3: the skill and search parts of buildPrompt are not built yet");
+  let out = a.prompt;
+  if (a.firstTurn) {
+    const refs = a.taskType === "search" ? "" : " with file:line references";
+    out += `\n\nReturn concise findings${refs} unless the prompt asks for full output.`;
+    if (a.taskType === "search" && !/\bweb[ _]search\b/i.test(a.prompt)) out = `${SEARCH_HINT}\n\n${out}`;
   }
-  const prompt = a.firstTurn
-    ? `${a.prompt}\n\nReturn concise findings with file:line references unless the prompt asks for full output.`
-    : a.prompt;
-  return appendOutputContract(prompt, a.digest, a.jsonSchema);
+  // pi expands /skill: only at the start of the prompt.
+  if (a.skill) out = `/skill:${a.skill} ${out}`;
+  return appendOutputContract(out, a.digest, a.jsonSchema);
 }
 
 // Plugin config (userConfig, exported as PI_SUBAGENT_CFG_<NAME>) beats PI_SUBAGENT_<NAME>.
@@ -444,7 +488,14 @@ export function parseCount(
   min: number,
   max: number,
 ): { value: number; warning?: string } {
-  throw new Error("T3: parseCount is not built yet");
+  const text = raw?.trim();
+  if (!text) return { value: fallback };
+  const value = Number(text);
+  if (/^\d+$/.test(text) && value >= min && value <= max) return { value };
+  return {
+    value: fallback,
+    warning: `"${clip(text, 100)}" is not an integer from ${min} to ${max}; using ${fallback}.`,
+  };
 }
 
 export type SessionMode = "read-only" | "read-write";
@@ -466,10 +517,14 @@ export function sessionMode(a: {
 
 /** The flags after the pi command. `session` is a session file path or ID. */
 export function piArgs(a: { mode: SessionMode; denyExec: boolean; session?: string }): string[] {
-  if (a.mode === "read-only" || a.denyExec || a.session !== undefined) {
-    throw new Error("T3: piArgs builds only a new read-write session yet");
-  }
-  return ["--mode", "rpc", "--exclude-tools", "mcp__*__pi_run"];
+  const readOnly = a.mode === "read-only";
+  const excluded = ["mcp__*__pi_run"];
+  if (readOnly || a.denyExec) excluded.push("bash", "powershell");
+  if (readOnly) excluded.push("edit", "write");
+  const args = ["--mode", "rpc", "--exclude-tools", excluded.join(",")];
+  if (readOnly || a.denyExec) args.push("--tools", "+read,+grep,+find,+ls");
+  if (a.session !== undefined) args.push("--session", a.session);
+  return args;
 }
 
 // Removes sk- tokens and the values of environment variables that hold keys.
@@ -477,7 +532,21 @@ export function redactSecrets(
   text: string,
   env: Record<string, string | undefined> = process.env,
 ): string {
-  throw new Error("T3: redactSecrets is not built yet");
+  // All spans are found in the original text, so a key that contains or overlaps another leaves no rest.
+  const spans: [number, number][] = [];
+  for (const m of text.matchAll(/\bsk-[A-Za-z0-9_-]{6,}/g)) spans.push([m.index, m.index + m[0].length]);
+  for (const [name, value] of Object.entries(env)) {
+    if (!value || value.length < 8 || !/_(KEY|TOKEN|SECRET|PASSWORD)$/.test(name)) continue;
+    for (let i = text.indexOf(value); i >= 0; i = text.indexOf(value, i + 1)) spans.push([i, i + value.length]);
+  }
+  spans.sort((a, b) => a[0] - b[0]);
+  let out = "";
+  let end = 0;
+  for (const [from, to] of spans) {
+    if (from >= end) out += `${text.slice(end, from)}[redacted]`;
+    end = Math.max(end, to);
+  }
+  return out + text.slice(end);
 }
 
 // Redacts before the cut, because a part of a key could remain otherwise.
@@ -486,5 +555,23 @@ export function clip(text: string, n: number): string {
 }
 
 export function classifyError(failure: Failure): { error_code: ErrorCode; hint: string } {
-  throw new Error("T3: classifyError is not built yet");
+  const as = (error_code: ErrorCode, hint = ERROR_HINTS[error_code]) => ({ error_code, hint });
+  switch (failure.kind) {
+    case "invalid":
+    case "session":
+      return as("invalid_request");
+    case "no_model":
+      return as("model_not_found");
+    case "spawn":
+      return as("pi_missing");
+    case "model":
+      if (/^(401|403)\b/.test(failure.text)) return as("auth_required");
+      if (/^429\b/.test(failure.text)) return as("quota_exhausted");
+      if (failure.text.startsWith("Connection error")) return as("protocol_error", "Check that the model server runs.");
+      return as("protocol_error");
+    case "rejected":
+      return as("protocol_error", "Send the call again.");
+    default:
+      return as("protocol_error");
+  }
 }
