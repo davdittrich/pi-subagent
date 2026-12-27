@@ -128,8 +128,10 @@ A success returns `session_id`, `model`, `thought_level`, `auth_method`,
 `response`, `tool_calls_count`, `usage`, `duration_ms` and `stop_reason`. If they
 apply, it also returns `tool_calls`, `tool_errors`, `warnings` and
 `structured_output`. `tool_errors` lists each failed tool with its error text and
-a count. `auth_method` is always `configured`. `stop_reason` uses pi's values,
-such as `stop` and `length`.
+a count. `tool_calls` and `tool_errors` cover the first 1000 tool calls of a turn.
+A warning says so if there were more. `auth_method` is always `configured`.
+`stop_reason` uses pi's values, such as `stop` and `length`, and `handled` if pi
+ran a command without a reply of a model.
 
 An error returns `error_code`, `message`, `hint`, `session_id`, `usage` and
 `duration_ms`. If they apply, it also returns `partial_response`, `tool_calls`,
@@ -310,7 +312,7 @@ sets the options, so the environment variable is the only way to set one.
 | `usage` | pi's field names: `input`, `output`, `cacheRead`, `cacheWrite`, `totalTokens`, `cost`, and at times `reasoning` and `cacheWrite1h`. |
 | `tool_errors` | The start of the error text, instead of `failed`. |
 | `auth_method` | Always `configured`. |
-| `stop_reason` | pi's values, such as `stop` and `length`. |
+| `stop_reason` | pi's values, such as `stop` and `length`, or `handled` for a command without a reply. |
 | `tool_calls` | `kind` is the tool name. `title` is the first 100 characters of the arguments. `status` is `completed` or `failed`. |
 | `partial_response` and `usage` | Also returned after a model error or a pi exit. `usage` is also returned after a timeout. |
 | `response` | Messages are joined by a blank line. |
@@ -323,6 +325,7 @@ sets the options, so the environment variable is the only way to set one.
 | Error codes | `pi_missing` in place of `qwen_missing`. A 403 also gives `auth_required`. |
 | Settings | `pi_cmd` in place of `acp_cmd`. New `idle_processes` and `idle_ms`. No `cancel_grace_ms`. |
 | `search` | May have no web tool. |
+| `warnings` | Name each extension dialog that the server cancelled, instead of refused permissions. |
 
 ## Safety and limits
 
@@ -332,6 +335,8 @@ let a call edit files or run commands.
 - A `code` call runs shell commands and edits files without asking. It can also
   edit files outside `cwd`. `deny_exec` and `read_only` remove pi's built-in
   tools. They do not stop extension or MCP tools.
+- The server cancels each dialog of a pi extension at once and names it in a
+  warning. An extension that asks before a tool call can then refuse that call.
 - Text in a file that the model reads can steer the model. An extension or an MCP
   tool can write files, also in a read-only session.
 - Shell commands in pi can read the environment of the server, including API

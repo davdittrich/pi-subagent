@@ -119,6 +119,16 @@ describe("contract", { concurrency: 4 }, () => {
       assert.deepEqual(loud.tool_calls[0], { kind: "bash", title: '{"command":"false"}', status: "failed" });
     }));
 
+  it("keeps the first 1000 tool calls and says so", TEST, () =>
+    withServer({}, async ({ ok }) => {
+      const result = await ok({ prompt: "[[fake:many_tools]]", verbose: true });
+      assert.equal(result.tool_calls_count, 1001);
+      assert.equal(result.tool_calls.length, 1000);
+      assert.equal(result.tool_errors, undefined);
+      assert.match(result.warnings[0], /only the first 1000 tool calls/);
+      assert.match(result.warnings[1], /^A tool ended the run/);
+    }));
+
   it("adds the hints in the first turn only, and the contracts in each turn that asks", TEST, () =>
     withServer({}, async ({ ok, fails, prompts }) => {
       const { session_id } = await ok({ prompt: "one" });

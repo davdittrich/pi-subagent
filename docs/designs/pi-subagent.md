@@ -545,7 +545,9 @@ Only `prompt` is required.
 | Success | `session_id`, `model`, `thought_level`, `auth_method`, `response`, `tool_calls_count`, `usage`, `duration_ms`, `stop_reason`; if they apply: `tool_calls`, `tool_errors`, `warnings`, `structured_output` |
 | Error | `error_code`, `message`, `hint`, `session_id`, `usage`, `duration_ms`; if they apply: `partial_response`, `tool_calls`, `tool_errors`, `warnings` |
 
-`tool_errors` lists each failed tool with its error text and a count.
+`tool_errors` lists each failed tool with its error text and a count. `tool_calls`
+and `tool_errors` cover the first 1000 tool calls. A warning says so if there were
+more.
 
 ### Differences from `qwen_run`
 
@@ -564,7 +566,7 @@ Only `prompt` is required.
 | `usage` | pi's field names: `input`, `output`, `cacheRead`, `cacheWrite`, `totalTokens`, `cost`, and at times `reasoning` and `cacheWrite1h` |
 | `tool_errors` | The start of the error text instead of `failed` |
 | `auth_method` | Always `configured` |
-| `stop_reason` | pi's values, such as `stop` and `length` |
+| `stop_reason` | pi's values, such as `stop` and `length`, or `handled` for a command without a reply |
 | `tool_calls` | `kind` is the tool name, `title` the first 100 characters of the arguments, `status` is `completed` or `failed` |
 | `partial_response` and `usage` | Also returned after a model error or a pi exit; `usage` also after a timeout |
 | `response` | Messages are joined by a blank line |
@@ -577,6 +579,7 @@ Only `prompt` is required.
 | Error codes | `pi_missing` for `qwen_missing`; 403 also gives `auth_required` |
 | Settings | `pi_cmd` for `acp_cmd`; new `idle_processes` and `idle_ms`; no `cancel_grace_ms` |
 | `search` | May have no web tool |
+| `warnings` | Name each cancelled extension dialog instead of refused permissions |
 
 ## Alternatives Considered
 

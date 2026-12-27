@@ -322,7 +322,7 @@ describe("pi_run against the real pi", { skip, concurrency: 4 }, () => {
       ),
     ));
 
-  it("reports the level of a new model that a call names alone", TEST, () =>
+  it("reports the level of a new model that a call names alone, and warns if the model has none", TEST, () =>
     inWorld({}, (w) =>
       connect(w, async (client) => {
         const first = await ok(client, w, { prompt: "one", model: "mock/think-model", thought_level: "high" });
@@ -330,6 +330,9 @@ describe("pi_run against the real pi", { skip, concurrency: 4 }, () => {
         const second = await ok(client, w, { prompt: "two", session_id: first.session_id, model: "mock/mock-model" });
         assert.equal(second.model, "mock/mock-model");
         assert.equal(second.thought_level, "off");
+        const third = await ok(client, w, { prompt: "three", session_id: first.session_id, thought_level: "high" });
+        assert.equal(third.thought_level, "off");
+        assert.match(third.warnings.join(), /^thought_level "high" was ignored/);
       }),
     ));
 

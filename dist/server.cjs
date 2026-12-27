@@ -39030,6 +39030,8 @@ var PiRunner = class {
     if (turn.state.sessionId !== state.sessionId) {
       warnings.push(`The prompt moved pi to the session ${turn.state.sessionId}. This session continues without that change.`);
     }
+    const kept = turn.tools.length;
+    if (kept < turn.toolCount) warnings.push(`tool_calls and tool_errors cover only the first ${kept} tool calls.`);
     const extra = { session_id, usage, ...report, ...warnings.length > 0 && { warnings } };
     const partial2 = [turn.text, turn.partial].filter(Boolean).join("\n\n");
     const withPartial = partial2 ? { ...extra, partial_response: partial2 } : extra;
@@ -39038,7 +39040,7 @@ var PiRunner = class {
     const stop_reason = turn.stopReason ?? "handled";
     if (stop_reason === "length") warnings.push("The reply was cut off at the output limit of the model.");
     if (stop_reason === "toolUse") {
-      const name = turn.toolCount === turn.tools.length ? `The tool ${turn.tools.at(-1)?.name}` : "A tool";
+      const name = kept === turn.toolCount ? `The tool ${turn.tools.at(-1)?.name}` : "A tool";
       warnings.push(`${name} ended the run, so the model gave no final reply.`);
     }
     if (stop_reason === "handled") warnings.push("pi handled the prompt itself, so there is no reply of a model.");

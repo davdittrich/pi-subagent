@@ -21,6 +21,7 @@
 //   none            a run without a message
 //   empty           a reply without text
 //   handled         no run
+//   compact         no run, but the first two get_state after it report a compaction
 //   moved           no run, and get_state then reports another sessionId
 //   reject          the prompt is refused
 //   ignore_abort    streams "partial text", then neither ends nor answers abort
@@ -33,6 +34,7 @@
 //   big_reply       a reply above 4 MiB
 //   dialog          a notify and a dialog; the reply is the answer to the dialog
 //   tool_fail       the tool "bash" fails twice with the same error, then the reply
+//   many_tools      1001 tool calls, of which the last one fails, and no message after them
 //   leak            FAKE_PI_API_KEY in the reply, across character 200 of a tool error and character 100 of tool arguments
 //   leak_name       FAKE_PI_API_KEY as a nested field name in a JSON reply
 //   leak_usage      FAKE_PI_API_KEY as a nested field name in the usage
@@ -67,7 +69,7 @@ const SETUP_COMMANDS = {
     model: model ?? undefined,
     thinkingLevel,
     isStreaming: running,
-    isCompacting: false,
+    isCompacting: compactPolls-- > 0,
     sessionFile: sessionFile ?? undefined,
     sessionId,
   }),
@@ -99,6 +101,7 @@ const SETUP_COMMANDS = {
 let model = flags.has("no_model") ? null : MODELS[0];
 let thinkingLevel = "medium";
 let running = false;
+let compactPolls = 0;
 let endRun = null;
 let settleLate = null;
 let answerDialog = null;
@@ -227,6 +230,10 @@ const RUNS = {
     await tool("t2", { command: "false" }, "fake tool error", true);
     await message("fake reply");
   },
+  many_tools: async () => {
+    await message("", "toolUse");
+    for (let i = 1; i <= 1001; i++) await tool(`t${i}`, {}, "late error", i === 1001);
+  },
   leak: async () => {
     const key = process.env.FAKE_PI_API_KEY ?? "";
     await message("", "toolUse");
@@ -274,8 +281,9 @@ async function prompt({ id, message: text }) {
   settleLate = null;
   if (running) return reply({ success: false, error: "Agent is already processing." });
   if (mode === "reject") return reply({ success: false, error: "fake rejection" });
-  const handled = ["handled", "moved", "handled_run", "late_settled"].includes(mode);
+  const handled = ["handled", "compact", "moved", "handled_run", "late_settled"].includes(mode);
   if (mode === "moved") sessionId = randomUUID();
+  if (mode === "compact") compactPolls = 2;
   // Set before the answer, as pi does, so that get_state right after it reports the run.
   running = !handled || mode === "handled_run" || mode === "late_settled";
   await reply({ success: true, data: { disposition: handled ? "handled" : "started" } });

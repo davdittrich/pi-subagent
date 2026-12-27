@@ -380,6 +380,14 @@ describe("turn", { concurrency: true }, () => {
     assert.equal(result.failure, null);
   });
 
+  it("waits for the end of a compaction that a handled prompt started", () =>
+    withFake({}, async ({ pi, commands }) => {
+      await setUp(pi);
+      assert.equal((await turn(pi, "[[fake:compact]]")).handled, true);
+      const types = ["get_state", "prompt", "get_state", "get_state", "get_state"];
+      assert.deepEqual(commands().map((c) => c.type), types);
+    }));
+
   it("reads the run that a handled prompt started", async () => {
     const result = await oneTurn("[[fake:handled_run]]");
     assert.equal(result.handled, true);
