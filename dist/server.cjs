@@ -38266,7 +38266,7 @@ ${out}`;
 }
 function readSetting(name, env = process.env) {
   const cfg = env[`PI_SUBAGENT_CFG_${name}`]?.trim();
-  if (cfg && cfg !== "inherit") return cfg;
+  if (cfg && cfg !== "inherit" && !cfg.startsWith("${user_config.")) return cfg;
   return env[`PI_SUBAGENT_${name}`]?.trim() || void 0;
 }
 function parseCount(raw, fallback, min, max) {

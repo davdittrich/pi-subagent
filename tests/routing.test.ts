@@ -480,6 +480,7 @@ describe("readSetting", () => {
       [{ PI_SUBAGENT_CFG_X: " /c ", PI_SUBAGENT_X: "/e" }, "/c"],
       [{ PI_SUBAGENT_CFG_X: "  ", PI_SUBAGENT_X: " /e " }, "/e"],
       [{ PI_SUBAGENT_CFG_X: "inherit", PI_SUBAGENT_X: "/e" }, "/e"],
+      [{ PI_SUBAGENT_CFG_X: "${user_config.x}", PI_SUBAGENT_X: "/e" }, "/e"],
       [{ PI_SUBAGENT_X: "  " }, undefined],
       [{}, undefined],
     ];

@@ -528,7 +528,8 @@ export function readSetting(
   env: Record<string, string | undefined> = process.env,
 ): string | undefined {
   const cfg = env[`PI_SUBAGENT_CFG_${name}`]?.trim();
-  if (cfg && cfg !== "inherit") return cfg;
+  // A host that does not know the option can leave its placeholder.
+  if (cfg && cfg !== "inherit" && !cfg.startsWith("${user_config.")) return cfg;
   return env[`PI_SUBAGENT_${name}`]?.trim() || undefined;
 }
 
