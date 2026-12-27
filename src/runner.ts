@@ -386,15 +386,18 @@ function countSetting(name: string, fallback: number, min: number, max: number):
   return value;
 }
 
-/** Redacts every string of a JSON value. Of the field names, only those that the server does not define can hold a key. */
-function redactAll(value: unknown, names = false): unknown {
-  if (typeof value === "string") return redactSecrets(value);
-  if (Array.isArray(value)) return value.map((item) => redactAll(item, names));
+/**
+ * Redacts every string of a JSON value. Of the field names, only those that the server does not define can hold a key.
+ * One copy of the environment serves all strings, because `process.env` is slow to read.
+ */
+function redactAll(value: unknown, env = { ...process.env }, names = false): unknown {
+  if (typeof value === "string") return redactSecrets(value, env);
+  if (Array.isArray(value)) return value.map((item) => redactAll(item, env, names));
   if (value === null || typeof value !== "object") return value;
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => [
-      names ? redactSecrets(key) : key,
-      redactAll(item, names || key === "structured_output" || key === "usage"),
+      names ? redactSecrets(key, env) : key,
+      redactAll(item, env, names || key === "structured_output" || key === "usage"),
     ]),
   );
 }

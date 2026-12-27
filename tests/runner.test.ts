@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { alive, parseToolJson, sleep, until, withMcpClient, withTmpDir } from "./mcp-helper.js";
+import { alive, fakePiCmd, parseToolJson, sleep, until, withMcpClient, withTmpDir } from "./mcp-helper.js";
+import { PiRunner } from "../src/runner.js";
 
 type Args = Record<string, unknown>;
 type Result = Record<string, any>;
@@ -736,4 +737,30 @@ describe("secrets", { concurrency: 4 }, () => {
       const error = await w.fails({ prompt: "[[fake:hang]]", timeout_ms: 1000 }, "timeout");
       assert.equal(error.partial_response, "[redacted]");
     }));
+});
+
+// Outside the groups: it replaces the environment of this process, which tests running at the same time read.
+it("reads the environment as often for a result with more strings", TEST, async () => {
+  const { env } = process;
+  let reads = 0;
+  process.env = new Proxy(
+    { PI_SUBAGENT_PI_CMD: JSON.stringify(fakePiCmd()) },
+    { ownKeys: (target) => (reads++, Reflect.ownKeys(target)) },
+  );
+  try {
+    const runner = new PiRunner();
+    const count = async (args: Args) => {
+      reads = 0;
+      const result = await runner.run({ prompt: "[[fake:dialog]]", ...args }, { signal: new AbortController().signal });
+      assert.ok(result.ok, JSON.stringify(result));
+      return { reads, structured: result.data.structured_output };
+    };
+    const few = await count({});
+    const more = await count({ json_schema: {} });
+    // Three more field names and two more values.
+    assert.deepEqual(more.structured, { type: "extension_ui_response", id: "dialog-1", cancelled: true });
+    assert.equal(more.reads, few.reads);
+  } finally {
+    process.env = env;
+  }
 });

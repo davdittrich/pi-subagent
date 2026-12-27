@@ -37802,14 +37802,14 @@ function countSetting(name, fallback, min, max) {
 `);
   return value;
 }
-function redactAll(value, names = false) {
-  if (typeof value === "string") return redactSecrets(value);
-  if (Array.isArray(value)) return value.map((item) => redactAll(item, names));
+function redactAll(value, env = { ...process.env }, names = false) {
+  if (typeof value === "string") return redactSecrets(value, env);
+  if (Array.isArray(value)) return value.map((item) => redactAll(item, env, names));
   if (value === null || typeof value !== "object") return value;
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => [
-      names ? redactSecrets(key) : key,
-      redactAll(item, names || key === "structured_output" || key === "usage")
+      names ? redactSecrets(key, env) : key,
+      redactAll(item, env, names || key === "structured_output" || key === "usage")
     ])
   );
 }
