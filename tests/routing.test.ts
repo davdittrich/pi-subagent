@@ -533,6 +533,21 @@ describe("redactSecrets", () => {
     );
   });
 
+  it("tells an sk- token from an ordinary name by a digit or a capital letter", () => {
+    for (const name of ["sk-fading-circle", "sk-learn-contrib", "sk-folding-cube", "sk-toggleable__label-arrow"]) {
+      assert.equal(redactSecrets(`<${name}>`, {}), `<${name}>`);
+    }
+    for (const key of [
+      "sk-abc123",
+      "sk-0123456789abcdef0123456789abcdef",
+      "sk-QWrxEynunsNpVzTHIrwabc",
+      "sk-or-v1-0123456789abcdef",
+      "sk-ant-api03-abcdef",
+    ]) {
+      assert.equal(redactSecrets(`<${key}>`, {}), "<[redacted]>", key);
+    }
+  });
+
   it("leaves a value shorter than 8 characters", () => {
     assert.equal(redactSecrets("1234567 12345678", { A_KEY: "1234567", B_KEY: "12345678" }), "1234567 [redacted]");
   });

@@ -331,6 +331,10 @@ let a call edit files or run commands.
 - Shell commands in pi can read the environment of the server, including API
   keys. The server removes known key patterns from results and logs. It cannot
   remove keys that only pi's `auth.json` holds.
+- An `sk-` token counts as a key only if it holds a digit or a capital letter. A
+  token of small letters only, such as `sk-local-secret`, stays in the text,
+  unless an environment variable of the server that ends in `_KEY`, `_TOKEN`,
+  `_SECRET` or `_PASSWORD` holds it.
 - A turn without `timeout_ms` can hang. Set `timeout_ms` on every call.
 - A longer loop, such as pi to Codex to `pi_run`, stops only when the program in
   the middle passes `PI_SUBAGENT_DEPTH` on. The Codex entry in this README does

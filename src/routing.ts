@@ -546,7 +546,10 @@ export function redactSecrets(
 ): string {
   // All spans are found in the original text, so a key that contains or overlaps another leaves no rest.
   const spans: [number, number][] = [];
-  for (const m of text.matchAll(/\bsk-[A-Za-z0-9_-]{6,}/g)) spans.push([m.index, m.index + m[0].length]);
+  for (const m of text.matchAll(/\bsk-[A-Za-z0-9_-]{6,}/g)) {
+    // Ordinary names, such as the CSS class sk-fading-circle, have neither a digit nor a capital letter.
+    if (/[A-Z0-9]/.test(m[0])) spans.push([m.index, m.index + m[0].length]);
+  }
   for (const [name, value] of Object.entries(env)) {
     if (!value || value.length < 8 || !/_(KEY|TOKEN|SECRET|PASSWORD)$/.test(name)) continue;
     // Tool arguments are JSON text, where a key can be escaped.

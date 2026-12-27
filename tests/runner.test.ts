@@ -666,6 +666,12 @@ describe("secrets", { concurrency: 4 }, () => {
       assertClean(w, good, known, cwd, input);
     }));
 
+  it("keeps ordinary sk- names in a message and removes a key next to them", TEST, () =>
+    withServer({}, async ({ fails }) => {
+      const error = await fails({ model: "sk-fading-circle sk-0a1b2c3d" }, "model_not_found");
+      assert.ok(error.message.includes("sk-fading-circle [redacted]"), error.message);
+    }));
+
   it("keeps a key out of warnings, the partial text and structured_output", TEST, () =>
     withServer({ A_TOKEN: "Fake question?", B_SECRET: "partial text", C_KEY: "dialog-1", D_PASSWORD: "cancelled" }, async (w) => {
       const result = await w.ok({ prompt: "[[fake:dialog]]", json_schema: { type: "object" } });

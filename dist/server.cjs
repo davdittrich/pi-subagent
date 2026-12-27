@@ -36940,7 +36940,9 @@ function piArgs(a) {
 }
 function redactSecrets(text, env = process.env) {
   const spans = [];
-  for (const m of text.matchAll(/\bsk-[A-Za-z0-9_-]{6,}/g)) spans.push([m.index, m.index + m[0].length]);
+  for (const m of text.matchAll(/\bsk-[A-Za-z0-9_-]{6,}/g)) {
+    if (/[A-Z0-9]/.test(m[0])) spans.push([m.index, m.index + m[0].length]);
+  }
   for (const [name, value] of Object.entries(env)) {
     if (!value || value.length < 8 || !/_(KEY|TOKEN|SECRET|PASSWORD)$/.test(name)) continue;
     for (const form of /* @__PURE__ */ new Set([value, JSON.stringify(value).slice(1, -1)])) {
