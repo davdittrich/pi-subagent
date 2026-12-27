@@ -212,6 +212,7 @@ describe("validateRequest", () => {
       { prompt: "p", cwd: " " },
       { prompt: "p", json_schema: { $ref: "#/nope" } },
       { prompt: "p", json_schema: { type: "nope" } },
+      { prompt: "p", json_schema: { $async: true, type: "string" } },
       { prompt: "p", json_schema: { $schema: "https://json-schema.org/draft/2020-12/schema", items: [{ type: "string" }] } },
       { prompt: "p", json_schema: { required: "a" } },
       { prompt: "p", timeout_ms: 0 },

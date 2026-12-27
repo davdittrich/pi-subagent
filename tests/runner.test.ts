@@ -243,6 +243,9 @@ describe("results", { concurrency: 4 }, () => {
         assert.equal(error.partial_response, reply);
         assert.equal(error.warnings.length, 1);
       }
+      const endless = await fails({ prompt: "[[fake:dialog]]", json_schema: { $ref: "#" } }, "schema_mismatch");
+      assert.match(endless.message, /^json_schema could not be checked: /);
+      assert.deepEqual(JSON.parse(endless.partial_response), good.structured_output);
     }));
 });
 

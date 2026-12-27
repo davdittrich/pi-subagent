@@ -179,7 +179,16 @@ function compileSchema(schema: Record<string, unknown>): NonNullable<ValidatedRe
     const ajv = new Dialect({ strict: false, validateSchema: false, allErrors: true });
     ajvFormats.default(ajv);
     const matches = ajv.compile(schema);
-    return (input: unknown) => (matches(input) ? null : ajv.errorsText(matches.errors));
+    // Such a check returns a promise: each reply would pass, and a rejection would end the server.
+    if ("$async" in matches) throw new Error("$async is not supported");
+    return (input: unknown) => {
+      try {
+        return matches(input) ? null : ajv.errorsText(matches.errors);
+      } catch (e) {
+        // For example a schema that refers to itself without an end.
+        return `json_schema could not be checked: ${(e as Error).message}`;
+      }
+    };
   };
   const dialect = String(schema.$schema);
   if (/draft-0[467]/.test(dialect)) return compile(Ajv);

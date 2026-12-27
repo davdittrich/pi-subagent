@@ -446,13 +446,15 @@ Otherwise the `stopReason` of the last assistant message decides:
 
 If the call has a `json_schema`, a success must also pass that check. The server
 reads the schema in the dialect that `$schema` names. It uses the draft-07
-validator for draft-04, draft-06 and draft-07, one for 2019-09, and otherwise the
-one for 2020-12, the default dialect of MCP. If that one refuses a schema without
-`$schema`, the server reads it as 2019-09, which also takes the older form of
-`items` as a list. A failed check gives `schema_mismatch`, also after a cut-off,
-empty or handled reply. A reply without text, a cancelled dialog, and a thinking
-level requested from a model that has none add a warning. `auth_method` is always
-`configured`.
+validator for draft-04, draft-06 and draft-07, one for 2019-09, and otherwise
+the one for 2020-12, the default dialect of MCP. If that one refuses a schema
+without `$schema`, the server reads it as 2019-09, which also takes the older
+form of `items` as a list. It refuses a schema with `$async`, because such a
+check returns a promise and not a result. A check that cannot finish, for
+example of a schema that refers to itself without an end, counts as failed. A
+failed check gives `schema_mismatch`, also after a cut-off, empty or handled
+reply. A reply without text, a cancelled dialog, and a thinking level requested
+from a model that has none add a warning. `auth_method` is always `configured`.
 
 ### Errors
 

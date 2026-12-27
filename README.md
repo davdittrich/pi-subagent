@@ -117,7 +117,7 @@ Only `prompt` is required.
 | `deny_exec` | `true` removes the built-in shell tools for this call. Repeat it in each follow-up. |
 | `skill` | pi skill to load. An unknown skill gives `invalid_request`. |
 | `digest` | Ask for a short list of findings with `file:line` |
-| `json_schema` | The reply must be JSON that matches this schema. `$schema` names the dialect: draft-06, draft-07, 2019-09 or 2020-12, which is the default. draft-04 is read as draft-07. Without `$schema`, a list of schemas in `items` works too. A plain code fence is accepted, not only a `json` one. |
+| `json_schema` | The reply must be JSON that matches this schema. `$schema` names the dialect: draft-06, draft-07, 2019-09 or 2020-12, which is the default. draft-04 is read as draft-07. Without `$schema`, a list of schemas in `items` works too. `$async` is not supported. A plain code fence is accepted, not only a `json` one. |
 | `verbose` | Also return `tool_calls` |
 | `timeout_ms` | Time limit of the turn, 1 to 2147483647 |
 

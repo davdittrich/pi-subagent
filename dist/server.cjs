@@ -37985,7 +37985,14 @@ function compileSchema(schema) {
     const ajv = new Dialect({ strict: false, validateSchema: false, allErrors: true });
     import_ajv_formats2.default.default(ajv);
     const matches = ajv.compile(schema);
-    return (input2) => matches(input2) ? null : ajv.errorsText(matches.errors);
+    if ("$async" in matches) throw new Error("$async is not supported");
+    return (input2) => {
+      try {
+        return matches(input2) ? null : ajv.errorsText(matches.errors);
+      } catch (e) {
+        return `json_schema could not be checked: ${e.message}`;
+      }
+    };
   };
   const dialect = String(schema.$schema);
   if (/draft-0[467]/.test(dialect)) return compile2(import_ajv2.Ajv);
