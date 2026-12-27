@@ -155,8 +155,10 @@ const contentText = (content: unknown): string =>
 
 function addUsage(sum: PiRecord, usage: PiRecord): PiRecord {
   for (const [key, value] of Object.entries(usage)) {
-    if (typeof value === "number") sum[key] = ((sum[key] as number | undefined) ?? 0) + value;
-    else if (value && typeof value === "object") sum[key] = addUsage((sum[key] ?? {}) as PiRecord, value as PiRecord);
+    // pi names the fields: an inherited one, such as __proto__, would lead to an object that the whole server shares.
+    const old = Object.hasOwn(sum, key) ? sum[key] : undefined;
+    if (typeof value === "number") sum[key] = ((old as number | undefined) ?? 0) + value;
+    else if (value && typeof value === "object") sum[key] = addUsage((old ?? {}) as PiRecord, value as PiRecord);
   }
   return sum;
 }

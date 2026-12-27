@@ -247,6 +247,14 @@ describe("results", { concurrency: 4 }, () => {
       assert.match(endless.message, /^json_schema could not be checked: /);
       assert.deepEqual(JSON.parse(endless.partial_response), good.structured_output);
     }));
+
+  it("answers later calls after a usage with a field named __proto__", TEST, () =>
+    withServer({}, async ({ ok }) => {
+      const { session_id, usage } = await ok({ prompt: "[[fake:odd_usage]]" });
+      assert.equal(usage?.totalTokens, 15);
+      const next = await ok({ session_id });
+      assert.equal(next.response, "fake reply");
+    }));
 });
 
 describe("modes", { concurrency: 4 }, () => {

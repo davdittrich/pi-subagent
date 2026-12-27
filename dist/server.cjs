@@ -38396,8 +38396,9 @@ var SILENT_DELTAS = { thinking_delta: "Thinking", toolcall_delta: "Writing a too
 var contentText = (content) => content.map((part) => part.type === "text" ? part.text : "").join("");
 function addUsage(sum, usage) {
   for (const [key, value] of Object.entries(usage)) {
-    if (typeof value === "number") sum[key] = (sum[key] ?? 0) + value;
-    else if (value && typeof value === "object") sum[key] = addUsage(sum[key] ?? {}, value);
+    const old = Object.hasOwn(sum, key) ? sum[key] : void 0;
+    if (typeof value === "number") sum[key] = (old ?? 0) + value;
+    else if (value && typeof value === "object") sum[key] = addUsage(old ?? {}, value);
   }
   return sum;
 }
