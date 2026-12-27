@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    env:
+      PI_SUBAGENT_REQUIRE_PI: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # Pinned: a pi update is a deliberate change to this line.
+      - run: npm install -g @earendil-works/pi-coding-agent@1.12.0
+      - run: npm ci
+      - run: npm run ci
+      # The committed bundle must equal a fresh build.
+      - run: git diff --exit-code dist/server.cjs
+      - uses: rvben/rumdl@v0
+        with:
+          path: .
+      # The gate runs a positive control first, so a broken pattern cannot pass silently.
+      # grep exits 2 for a missing path; only exit 1 means "no match".
+      - name: Grep gate (foreign names must not ship)
+        run: |
+          pat='qwen'
+          tmp=$(mktemp)
+          echo qwen > "$tmp"
+          grep -q -i -E "$pat" "$tmp" || { echo "positive control failed"; exit 1; }
+          rm -f "$tmp"
+          status=0
+          grep -R -n -i -E "$pat" src package.json .claude-plugin commands skills || status=$?
+          if [ "$status" -eq 0 ]; then exit 1; fi
+          if [ "$status" -ne 1 ]; then echo "grep failed with status $status"; exit 1; fi
+      - name: Validate Claude plugin
+        run: |
+          if command -v claude >/dev/null 2>&1; then
+            claude plugin validate . --strict
+          else
+            echo "claude CLI not installed; skipping plugin validate"
+          fi
