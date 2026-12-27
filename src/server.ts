@@ -159,12 +159,6 @@ server.registerTool(
             }
           };
 
-    const onAbort = () => {
-      settled = true;
-      clearTrailingTimer();
-    };
-    extra.signal.addEventListener("abort", onAbort, { once: true });
-
     try {
       const result = await runner.run(args, {
         signal: extra.signal,
@@ -178,7 +172,6 @@ server.registerTool(
     } finally {
       settled = true;
       clearTrailingTimer();
-      extra.signal.removeEventListener("abort", onAbort);
     }
   },
 );
@@ -198,17 +191,11 @@ async function shutdownAndExit(): Promise<void> {
   }
 }
 
-const prevOnError = server.server.onerror;
 server.server.onerror = (err) => {
   process.stderr.write(`[pi-subagent] MCP protocol error: ${String(err)}\n`);
-  if (prevOnError) prevOnError(err);
 };
 
-const prevOnClose = server.server.onclose;
-server.server.onclose = () => {
-  if (prevOnClose) prevOnClose();
-  void shutdownAndExit();
-};
+server.server.onclose = () => void shutdownAndExit();
 
 process.stdin.on("end", () => void shutdownAndExit());
 process.stdin.on("close", () => void shutdownAndExit());
