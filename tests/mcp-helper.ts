@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { KEY_NAME } from "../src/routing.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const serverCjsPath = path.join(repoRoot, "dist", "server.cjs");
@@ -22,7 +23,7 @@ export async function withMcpClient<T>(
   const client = new Client({ name: "e2e-test-client", version: "0.1.0" });
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
-    if (v === undefined || k.startsWith("PI_SUBAGENT_") || /_(KEY|TOKEN|SECRET|PASSWORD)$/.test(k)) continue;
+    if (v === undefined || k.startsWith("PI_SUBAGENT_") || KEY_NAME.test(k)) continue;
     env[k] = v;
   }
   env.PI_SUBAGENT_PI_CMD = JSON.stringify(fakePiCmd());
