@@ -40,7 +40,7 @@ export interface ValidatedRequest {
   };
 }
 
-/** One tool call of a turn. `arguments` is JSON text; `error` is set when the call failed. */
+/** One tool call of a turn: the start of its arguments as JSON text and, if it failed, the start of its error text. */
 export interface ToolCall {
   name: string;
   arguments: string;
@@ -420,15 +420,9 @@ export function turnReport(
   verbose: boolean,
 ): TurnReport {
   const report: TurnReport = {};
-  // One copy for all tools, because `process.env` is slow to read.
-  const env = { ...process.env };
-  if (verbose) {
-    report.tool_calls = turn.tools.map((t) => ({ kind: t.name, title: clip(t.arguments, 100, env), status: t.status }));
-  }
+  if (verbose) report.tool_calls = turn.tools.map((t) => ({ kind: t.name, title: t.arguments, status: t.status }));
   const toolErrors = summarizeToolErrors(
-    turn.tools
-      .filter((t) => t.status === "failed")
-      .map((t) => ({ tool: t.name, error: clip(t.error ?? "failed", 200, env) })),
+    turn.tools.filter((t) => t.status === "failed").map((t) => ({ tool: t.name, error: t.error ?? "failed" })),
   );
   if (toolErrors.length > 0) report.tool_errors = toolErrors.slice(0, MAX_TOOL_ERRORS);
   const warnings = turn.dialogs.length > 0 ? [refusalWarning(turn.dialogs)] : [];
@@ -633,7 +627,8 @@ export function redactSecrets(
 
 // Redacts before the cut, because a part of a key could remain otherwise.
 export function clip(text: string, n: number, env = process.env): string {
-  return redactSecrets(text, env).slice(0, n);
+  // A copy, because a slice keeps the whole text in memory. It replaces half a character at the cut.
+  return Buffer.from(redactSecrets(text, env).slice(0, n)).toString();
 }
 
 export function classifyError(failure: Failure): { error_code: ErrorCode; hint: string } {

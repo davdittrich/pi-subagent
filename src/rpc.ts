@@ -187,6 +187,8 @@ class Turn {
   private partialBytes = 0;
   private silentBytes = 0;
   private errorMessage = "";
+  /** One copy for all tools, because `process.env` is slow to read. */
+  private readonly env = { ...process.env };
 
   constructor(
     state: State,
@@ -317,7 +319,7 @@ class Turn {
     if (this.result.tools.length < MAX_TOOL_CALLS) {
       const call: ToolCall = {
         name,
-        arguments: JSON.stringify(event.args ?? {}),
+        arguments: clip(JSON.stringify(event.args ?? {}), 100, this.env),
         status: "failed",
         error: "The tool call did not end.",
       };
@@ -333,8 +335,9 @@ class Turn {
     this.runningTools.delete(event.toolCallId as string);
     if (call) {
       call.status = status;
-      if (event.isError) call.error = contentText((event.result as PiRecord).content) || "The tool gave no error text.";
-      else delete call.error;
+      if (event.isError) {
+        call.error = clip(contentText((event.result as PiRecord).content), 200, this.env) || "The tool gave no error text.";
+      } else delete call.error;
     }
     this.onProgress?.({ message: `${String(event.toolName)} (${status})`, isToolTransition: true });
   }

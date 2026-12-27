@@ -38197,12 +38197,9 @@ function refusalWarning(titles) {
 }
 function turnReport(turn, verbose) {
   const report = {};
-  const env = { ...process.env };
-  if (verbose) {
-    report.tool_calls = turn.tools.map((t) => ({ kind: t.name, title: clip(t.arguments, 100, env), status: t.status }));
-  }
+  if (verbose) report.tool_calls = turn.tools.map((t) => ({ kind: t.name, title: t.arguments, status: t.status }));
   const toolErrors = summarizeToolErrors(
-    turn.tools.filter((t) => t.status === "failed").map((t) => ({ tool: t.name, error: clip(t.error ?? "failed", 200, env) }))
+    turn.tools.filter((t) => t.status === "failed").map((t) => ({ tool: t.name, error: t.error ?? "failed" }))
   );
   if (toolErrors.length > 0) report.tool_errors = toolErrors.slice(0, MAX_TOOL_ERRORS);
   const warnings = turn.dialogs.length > 0 ? [refusalWarning(turn.dialogs)] : [];
@@ -38327,7 +38324,7 @@ function redactSecrets(text, env = process.env) {
   return out + text.slice(end);
 }
 function clip(text, n, env = process.env) {
-  return redactSecrets(text, env).slice(0, n);
+  return Buffer.from(redactSecrets(text, env).slice(0, n)).toString();
 }
 function classifyError(failure2) {
   const as = (error_code, hint = ERROR_HINTS[error_code]) => ({ error_code, hint });
@@ -38449,6 +38446,8 @@ var Turn = class {
   partialBytes = 0;
   silentBytes = 0;
   errorMessage = "";
+  /** One copy for all tools, because `process.env` is slow to read. */
+  env = { ...process.env };
   /** With `ownRun`, only a run that starts from now on counts. */
   nextSettled(ownRun = false) {
     this.sawStart = !ownRun;
@@ -38542,7 +38541,7 @@ var Turn = class {
     if (this.result.tools.length < MAX_TOOL_CALLS) {
       const call = {
         name,
-        arguments: JSON.stringify(event.args ?? {}),
+        arguments: clip(JSON.stringify(event.args ?? {}), 100, this.env),
         status: "failed",
         error: "The tool call did not end."
       };
@@ -38557,8 +38556,9 @@ var Turn = class {
     this.runningTools.delete(event.toolCallId);
     if (call) {
       call.status = status;
-      if (event.isError) call.error = contentText(event.result.content) || "The tool gave no error text.";
-      else delete call.error;
+      if (event.isError) {
+        call.error = clip(contentText(event.result.content), 200, this.env) || "The tool gave no error text.";
+      } else delete call.error;
     }
     this.onProgress?.({ message: `${String(event.toolName)} (${status})`, isToolTransition: true });
   }

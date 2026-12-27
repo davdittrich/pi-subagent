@@ -303,7 +303,7 @@ describe("turnReport", () => {
 
   const tools: ToolCall[] = [
     { name: "read", arguments: '{"path":"a"}', status: "completed" },
-    { name: "bash", arguments: "x".repeat(150), status: "failed", error: "e".repeat(250) },
+    { name: "bash", arguments: "x", status: "failed", error: "e" },
     { name: "edit", arguments: "{}", status: "failed" },
   ];
 
@@ -314,7 +314,7 @@ describe("turnReport", () => {
 
   it("lists calls only when verbose, and errors and dialogs always", () => {
     const tool_errors = [
-      { tool: "bash", error: "e".repeat(200), count: 1 },
+      { tool: "bash", error: "e", count: 1 },
       { tool: "edit", error: "failed", count: 1 },
     ];
     assert.deepEqual(turnReport({ tools, dialogs: ["D"] }, false), {
@@ -324,22 +324,11 @@ describe("turnReport", () => {
     assert.deepEqual(turnReport({ tools, dialogs: [] }, true), {
       tool_calls: [
         { kind: "read", title: '{"path":"a"}', status: "completed" },
-        { kind: "bash", title: "x".repeat(100), status: "failed" },
+        { kind: "bash", title: "x", status: "failed" },
         { kind: "edit", title: "{}", status: "failed" },
       ],
       tool_errors,
     });
-  });
-
-  it("redacts titles and errors before the cut", () => {
-    const key = "planted-value-1234";
-    const out = withEnv({ T_API_KEY: key }, () =>
-      turnReport(
-        { tools: [{ name: "bash", arguments: "a".repeat(95) + key, status: "failed", error: "e".repeat(195) + key }], dialogs: [] },
-        true,
-      ),
-    );
-    assert.doesNotMatch(JSON.stringify(out), /plant/);
   });
 });
 
@@ -647,6 +636,11 @@ describe("clip", () => {
   it("redacts before it cuts", () => {
     const out = withEnv({ T_API_KEY: "planted-value-1234" }, () => clip("ab planted-value-1234", 8));
     assert.equal(out, "ab [reda");
+  });
+
+  it("leaves no half of a character", () => {
+    assert.equal(clip("a😀b", 3), "a😀");
+    assert.equal(clip("a😀", 2), "a\ufffd");
   });
 });
 

@@ -408,6 +408,21 @@ describe("turn", { concurrency: true }, () => {
       assert.deepEqual(progress, ["bash (running)", "bash (failed)", "bash (running)", "bash (failed)"]);
     }));
 
+  it("keeps only the redacted start of the arguments and the error text of a tool", () => {
+    const key = "planted-value-1234";
+    return withFake({ env: { FAKE_PI_API_KEY: key } }, async ({ pi }) => {
+      process.env.RPC_TEST_KEY = key;
+      try {
+        await setUp(pi);
+        const { tools } = await turn(pi, "[[fake:leak]]");
+        assert.deepEqual([tools[0]!.arguments.length, tools[0]!.error!.length], [100, 200]);
+        assert.doesNotMatch(JSON.stringify(tools), /plant/);
+      } finally {
+        delete process.env.RPC_TEST_KEY;
+      }
+    });
+  });
+
   it("drops the text of a failed message once pi retries it", async () => {
     const result = await oneTurn("[[fake:retry]]");
     assert.equal(result.text, "fake reply");

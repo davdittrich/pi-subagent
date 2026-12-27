@@ -810,7 +810,8 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
      pi's `auth.json` are unknown to the server. Text that is cut must be
      redacted before the cut, or a part of a key could stay.
      So add `clip(text, n, env)`, which does both, and use it for tool errors,
-     tool titles and dialog titles.
+     tool titles and dialog titles as soon as the text arrives. It returns a
+     copy, because a slice would keep the whole text in memory.
    * `readSetting`: sibling rule with the new prefix. An empty value counts as
      not set, and so does a placeholder `${user_config.…}` that the host left. A
      malformed `pi_cmd` returns `protocol_error`.
@@ -844,8 +845,9 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
      partial          text of a last message that ended otherwise or did not end
      stopReason, usage
      failure          Failure or null; kind model holds pi's error message
-     tools            name, arguments, status and error text of each tool call; at
-                      most 1000, as in the sibling
+     tools            name, status, first 100 characters of the arguments and first
+                      200 of the error text of each tool call; at most 1000, as
+                      in the sibling
      toolCount        number of all tool calls, for tool_calls_count
      lastTools        first 2 tools after the last message of the model
      dialogs          start of the first 11 titles of dialogs cancelled since the
