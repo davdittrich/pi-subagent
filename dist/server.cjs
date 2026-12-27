@@ -37664,10 +37664,11 @@ var PiRunner = class {
     const { req, known, signal } = call;
     const session_id = known?.id ?? null;
     const { denyExec } = req;
+    const cwd = known?.cwd ?? req.cwdNormalized;
     const flags = piArgs({ mode, denyExec }).join(" ");
     if (known) {
       const live2 = [...this.processes].find(({ sessionId }) => sessionId === known.id);
-      if (live2 && this.unpool(live2) && live2.flags === flags && stampOf(known.file) === known.stamp) {
+      if (live2 && this.unpool(live2) && live2.flags === flags && stampOf(known.file) === known.stamp && isUsableDir(cwd)) {
         call.live = live2;
         return;
       }
@@ -37675,7 +37676,6 @@ var PiRunner = class {
     }
     signal.throwIfAborted();
     if (this.shuttingDown) return failed("protocol_error", SHUTTING_DOWN, { session_id });
-    const cwd = known?.cwd ?? req.cwdNormalized;
     if (!isUsableDir(cwd)) {
       return failed("invalid_request", `The directory "${cwd}" does not exist or cannot be entered.`, { session_id });
     }

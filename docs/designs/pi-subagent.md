@@ -205,10 +205,10 @@ user's `defaultTools` leaves out. Other sessions keep the user's selection.
    sibling does. Return `session_busy` if the session already runs a turn. Mark
    the given `session_id` as busy in this step, before any wait, also if the
    server does not know it.
-2. **Get a process.** Reuse the session's live process if its flags match and
-   the session file is unchanged. Otherwise stop it, check that the session's
-   directory exists, and start pi there with `--session <file path>`. A new
-   session starts without `--session`.
+2. **Get a process.** Reuse the session's live process if its flags match, the
+   session file is unchanged and the session's directory exists. Otherwise stop
+   it, check the directory, and start pi there with `--session <file path>`. A
+   new session starts without `--session`.
 3. **Set up.** Read `get_state` once for each new process, and check that its
    `sessionId` is the requested one; another one gives `invalid_request`. If the
    call names no model, a usable one must be set. See "Models". Then apply what

@@ -589,15 +589,18 @@ describe("errors", { concurrency: 4 }, () => {
       assert.equal(starts().length, 0);
     }));
 
-  it("rejects a follow-up whose directory is gone", TEST, () =>
-    withServer({ PI_SUBAGENT_IDLE_PROCESSES: "0" }, async ({ dir, ok, fails, starts }) => {
-      const cwd = path.join(dir, "wd");
-      fs.mkdirSync(cwd);
-      const { session_id } = await ok({ cwd });
-      fs.rmdirSync(cwd);
-      await fails({ session_id }, "invalid_request");
-      assert.equal(starts().length, 1);
-    }));
+  for (const idle of ["0", "1"]) {
+    it(`rejects a follow-up whose directory is gone, with idle_processes ${idle}`, TEST, () =>
+      withServer({ PI_SUBAGENT_IDLE_PROCESSES: idle }, async ({ dir, ok, fails, starts }) => {
+        const cwd = path.join(dir, "wd");
+        fs.mkdirSync(cwd);
+        const { session_id } = await ok({ cwd });
+        fs.rmdirSync(cwd);
+        await fails({ session_id }, "invalid_request");
+        assert.equal(starts().length, 1);
+        assert.ok(!alive(starts()[0]!.pid));
+      }));
+  }
 
   it("returns invalid_request inside a delegated pi", TEST, () =>
     withServer({ PI_SUBAGENT_DEPTH: "1" }, async ({ fails, starts }) => {

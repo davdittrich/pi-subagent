@@ -222,11 +222,19 @@ export class PiRunner {
     const { req, known, signal } = call;
     const session_id = known?.id ?? null;
     const { denyExec } = req;
+    const cwd = known?.cwd ?? req.cwdNormalized;
     const flags = piArgs({ mode, denyExec }).join(" ");
     if (known) {
       const live = [...this.processes].find(({ sessionId }) => sessionId === known.id);
       // A file that changed holds turns that the live process does not know, and it would drop them.
-      if (live && this.unpool(live) && live.flags === flags && stampOf(known.file) === known.stamp) {
+      // A live process does not notice that its directory is gone.
+      if (
+        live &&
+        this.unpool(live) &&
+        live.flags === flags &&
+        stampOf(known.file) === known.stamp &&
+        isUsableDir(cwd)
+      ) {
         call.live = live;
         return;
       }
@@ -235,7 +243,6 @@ export class PiRunner {
     }
     signal.throwIfAborted();
     if (this.shuttingDown) return failed("protocol_error", SHUTTING_DOWN, { session_id });
-    const cwd = known?.cwd ?? req.cwdNormalized;
     // A start in a bad directory fails with the same error code as a missing pi.
     if (!isUsableDir(cwd)) {
       return failed("invalid_request", `The directory "${cwd}" does not exist or cannot be entered.`, { session_id });
