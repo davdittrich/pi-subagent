@@ -478,8 +478,9 @@ A missing `prompt`, an unknown name such as `readOnly`, or a wrong type such as
 plain text
 `MCP error -32602: Input validation error: …`, as in the sibling.
 
-`timeout`, a model error and a pi exit also return the partial text. `usage`
-holds the sum so far, or `null` if no message finished.
+`timeout`, `schema_mismatch`, a model error and a pi exit also return the text so
+far in `partial_response`. `usage` holds the sum so far, or `null` if no message
+finished.
 
 The status codes 401, 403 and 429 are recognized only at the start of pi's error
 text. This was checked with an OpenAI-compatible server. An error of another
@@ -572,7 +573,7 @@ more.
 | `auth_method` | Always `configured` |
 | `stop_reason` | pi's values, such as `stop` and `length`, or `handled` for a command without a reply |
 | `tool_calls` | `kind` is the tool name, `title` the first 100 characters of the arguments, `status` is `completed` or `failed` |
-| `partial_response` and `usage` | Also returned after a model error or a pi exit; `usage` also after a timeout |
+| `partial_response` and `usage` | Also returned after a model error or a pi exit; `partial_response` also after a `schema_mismatch`; `usage` also after a timeout |
 | `response` | Messages are joined by a blank line |
 | `thought_level` | `off` instead of `null` for a model without thinking |
 | Missing key | `model_not_found`, because pi does not list such a model |
@@ -784,7 +785,7 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
      unknown to the server. Text
      that is cut must be redacted before the cut, or a part of a key could stay.
      So add `clip(text, n)`, which does both, and use it for tool errors, tool
-     titles, dialog titles and the excerpt in `checkJsonReply`.
+     titles and dialog titles.
    * `readSetting`: sibling rule with the new prefix. An empty value counts as
      not set. A malformed `pi_cmd` returns `protocol_error`.
    * `parseCount(raw, fallback, min, max)`: new, for the two number settings. A

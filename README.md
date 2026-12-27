@@ -276,8 +276,9 @@ A missing `prompt`, an unknown name such as `readOnly`, or a wrong type such as
 plain text
 `MCP error -32602: Input validation error: …`, as in qwen-subagent.
 
-A `timeout`, a model error or a pi exit also returns the partial text. `usage`
-holds the sum so far, or `null` if no message finished.
+A `timeout`, a `schema_mismatch`, a model error or a pi exit also returns the text
+so far in `partial_response`. `usage` holds the sum so far, or `null` if no message
+finished.
 
 The status codes 401, 403 and 429 are recognized only at the start of pi's error
 text. This was checked with an OpenAI-compatible server. An error from another
@@ -317,7 +318,7 @@ sets the options, so the environment variable is the only way to set one.
 | `auth_method` | Always `configured`. |
 | `stop_reason` | pi's values, such as `stop` and `length`, or `handled` for a command without a reply. |
 | `tool_calls` | `kind` is the tool name. `title` is the first 100 characters of the arguments. `status` is `completed` or `failed`. |
-| `partial_response` and `usage` | Also returned after a model error or a pi exit. `usage` is also returned after a timeout. |
+| `partial_response` and `usage` | Also returned after a model error or a pi exit. `partial_response` is also returned after a `schema_mismatch`. `usage` is also returned after a timeout. |
 | `response` | Messages are joined by a blank line. |
 | `thought_level` | `off` instead of `null` for a model without thinking. |
 | Missing key | `model_not_found`, because pi does not list such a model. |

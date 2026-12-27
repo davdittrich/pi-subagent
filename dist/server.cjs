@@ -37978,7 +37978,7 @@ function checkJsonReply(text, validate2) {
   const value = parseJsonReply(text);
   const problem = value === void 0 ? "reply is not JSON" : validate2(value);
   if (problem === null) return { ok: true, value };
-  return { ok: false, message: `${problem}; reply starts: ${clip(text, 200)}` };
+  return { ok: false, message: problem };
 }
 function compileSchema(schema) {
   const compile2 = (Dialect) => {
@@ -39034,10 +39034,10 @@ var PiRunner = class {
     const kept = turn.tools.length;
     if (kept < turn.toolCount) warnings.push(`tool_calls and tool_errors cover only the first ${kept} tool calls.`);
     const extra = { session_id, usage, ...report, ...warnings.length > 0 && { warnings } };
-    const partial2 = [turn.text, turn.partial].filter(Boolean).join("\n\n");
-    const withPartial = partial2 ? { ...extra, partial_response: partial2 } : extra;
-    if (turn.aborted) return this.interrupted(call, call.timedOut() ? withPartial : extra);
-    if (failure2) return this.failedBy(failure2, ["model", "exit"].includes(failure2.kind) ? withPartial : extra);
+    const text = [turn.text, turn.partial].filter(Boolean).join("\n\n");
+    const partial2 = text ? { partial_response: text } : {};
+    if (turn.aborted) return this.interrupted(call, { ...extra, ...call.timedOut() && partial2 });
+    if (failure2) return this.failedBy(failure2, { ...extra, ...["model", "exit"].includes(failure2.kind) && partial2 });
     const stop_reason = turn.stopReason ?? "handled";
     if (stop_reason === "length") warnings.push("The reply was cut off at the output limit of the model.");
     if (stop_reason === "toolUse") {
@@ -39048,7 +39048,7 @@ var PiRunner = class {
     else if (!turn.text.trim()) warnings.push("The reply has no text.");
     if (warnings.length > 0) extra.warnings = warnings;
     const check2 = req.json && checkJsonReply(turn.lastText, req.json.validate);
-    if (check2 && !check2.ok) return failed("schema_mismatch", check2.message, extra);
+    if (check2 && !check2.ok) return failed("schema_mismatch", check2.message, { ...extra, ...partial2 });
     return {
       ok: true,
       data: {

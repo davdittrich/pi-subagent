@@ -237,9 +237,10 @@ describe("results", { concurrency: 4 }, () => {
     withServer({}, async ({ ok, fails }) => {
       const good = await ok({ prompt: "[[fake:dialog]]", json_schema: SCHEMA });
       assert.deepEqual(good.structured_output, { type: "extension_ui_response", id: "dialog-1", cancelled: true });
-      for (const marker of ["length", "empty", "handled"]) {
+      for (const [marker, reply] of [["length", "fake reply"], ["empty"], ["handled"]]) {
         const error = await fails({ prompt: `[[fake:${marker}]]`, json_schema: SCHEMA }, "schema_mismatch");
-        assert.match(error.message, /reply is not JSON/);
+        assert.equal(error.message, "reply is not JSON");
+        assert.equal(error.partial_response, reply);
         assert.equal(error.warnings.length, 1);
       }
     }));

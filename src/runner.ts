@@ -300,10 +300,10 @@ export class PiRunner {
     const kept = turn.tools.length;
     if (kept < turn.toolCount) warnings.push(`tool_calls and tool_errors cover only the first ${kept} tool calls.`);
     const extra = { session_id, usage, ...report, ...(warnings.length > 0 && { warnings }) };
-    const partial = [turn.text, turn.partial].filter(Boolean).join("\n\n");
-    const withPartial = partial ? { ...extra, partial_response: partial } : extra;
-    if (turn.aborted) return this.interrupted(call, call.timedOut() ? withPartial : extra);
-    if (failure) return this.failedBy(failure, ["model", "exit"].includes(failure.kind) ? withPartial : extra);
+    const text = [turn.text, turn.partial].filter(Boolean).join("\n\n");
+    const partial = text ? { partial_response: text } : {};
+    if (turn.aborted) return this.interrupted(call, { ...extra, ...(call.timedOut() && partial) });
+    if (failure) return this.failedBy(failure, { ...extra, ...(["model", "exit"].includes(failure.kind) && partial) });
 
     const stop_reason = turn.stopReason ?? "handled";
     if (stop_reason === "length") warnings.push("The reply was cut off at the output limit of the model.");
@@ -316,7 +316,7 @@ export class PiRunner {
     if (warnings.length > 0) extra.warnings = warnings;
 
     const check = req.json && checkJsonReply(turn.lastText, req.json.validate);
-    if (check && !check.ok) return failed("schema_mismatch", check.message, extra);
+    if (check && !check.ok) return failed("schema_mismatch", check.message, { ...extra, ...partial });
     return {
       ok: true,
       data: {

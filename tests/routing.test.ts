@@ -106,14 +106,10 @@ describe("checkJsonReply", () => {
   assert.ok(r.ok);
   const { validate } = r.value.json!;
 
-  it("returns the value, or explains and quotes the reply", () => {
+  it("returns the value, or the problem", () => {
     assert.deepEqual(checkJsonReply('{"c":"red"}', validate), { ok: true, value: { c: "red" } });
-    assert.deepEqual(checkJsonReply("x".repeat(300), validate), {
-      ok: false,
-      message: `reply is not JSON; reply starts: ${"x".repeat(200)}`,
-    });
-    const bad = checkJsonReply('{"c": 1}', validate);
-    assert.ok(!bad.ok && /; reply starts: \{"c": 1\}$/.test(bad.message));
+    assert.deepEqual(checkJsonReply("x", validate), { ok: false, message: "reply is not JSON" });
+    assert.deepEqual(checkJsonReply('{"c": 1}', validate), { ok: false, message: "data/c must be string" });
   });
 
   // Each row: a schema, a reply that matches it and one that does not.
@@ -138,14 +134,6 @@ describe("checkJsonReply", () => {
       assert.equal(check(bad).ok, false);
     });
   }
-
-  it("keeps no part of a key that the cut would split", () => {
-    const c = withEnv({ T_API_KEY: "planted-value-1234" }, () =>
-      checkJsonReply("x".repeat(195) + "planted-value-1234", validate),
-    );
-    assert.ok(!c.ok);
-    assert.doesNotMatch(c.message, /plant/);
-  });
 });
 
 // The type check replaces the run-time checks of the types, so `npm run typecheck` is this test.

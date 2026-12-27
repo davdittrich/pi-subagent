@@ -169,7 +169,7 @@ export function checkJsonReply(
   const value = parseJsonReply(text);
   const problem = value === undefined ? "reply is not JSON" : validate(value);
   if (problem === null) return { ok: true, value };
-  return { ok: false, message: `${problem}; reply starts: ${clip(text, 200)}` };
+  return { ok: false, message: problem };
 }
 
 // `$schema` names the dialect. The default is 2020-12, as in MCP. It refuses a list of schemas in `items`, which only

@@ -87,4 +87,5 @@ Local models are slow and need narrow tasks. Every call should:
 An unknown parameter name or a wrong type gives a plain MCP error, not an error
 object.
 
-`timeout`, a model error and a pi exit also return the partial text.
+`timeout`, `schema_mismatch`, a model error and a pi exit also return the text so
+far in `partial_response`.
