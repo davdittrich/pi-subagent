@@ -361,7 +361,10 @@ digit at both ends. Step 3 then compares the full ID.
 * Sum `usage` over the assistant messages of the turn. Tokens that pi spends on
   compaction or cache warming, or that a tool spends on its own model calls, are
   not included.
-* Keep the last 64 KiB of stderr for error messages.
+* Keep the last 64 KiB of stderr for error messages. Keep twice as much raw
+  output, redact it, and drop its first half if it was cut there. The rest of a
+  key at that cut is then never returned. Output that consists mostly of keys
+  can lose more than its first half.
 
 ### Extension dialogs
 

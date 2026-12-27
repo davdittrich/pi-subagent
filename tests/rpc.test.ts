@@ -158,6 +158,21 @@ describe("start and exit", { concurrency: true }, () => {
     assert.match(output, /^word word .* end$/);
   });
 
+  // The second case holds so many keys that the redaction makes the raw output shorter than 64 KiB.
+  for (const [name, output, expected] of [
+    ["at the cut", '"x".repeat(1000) + key + " word".repeat(13100)', /^word .* word$/],
+    ["many times", '(key + " ").repeat(2000) + "end"', /^/],
+  ] as const) {
+    it(`leaves no part of a key with spaces that pi prints ${name}`, async () => {
+      const key = `BEGIN${" part".repeat(40)} END`;
+      process.env.RPC_TEST_KEY = key;
+      const script = `const key = process.env.RPC_TEST_KEY; process.stderr.write(${output})`;
+      const { output: kept } = await start([process.execPath, "-e", script], [], "/").exited;
+      assert.match(kept, expected);
+      assert.doesNotMatch(kept, /BEGIN|part|END/);
+    });
+  }
+
   it("names the dialog that an extension opened during the start", () =>
     withFake({ env: { FAKE_PI: "start_dialog" } }, async ({ pi }) => {
       const failure = await pi.setup({});

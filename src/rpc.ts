@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import {
   displayModel,
+  redactSecrets,
   resolveModel,
   resolveThinking,
   type Failure,
@@ -668,14 +669,18 @@ class RpcProcess implements PiProcess {
 
   private keepOutput(chunk: Buffer): void {
     this.output = Buffer.concat([this.output, chunk]);
-    // One byte more than the limit shows that something was cut. The copy frees the rest of a large line.
-    if (this.output.length > MAX_OUTPUT_BYTES) this.output = Buffer.from(this.output.subarray(-MAX_OUTPUT_BYTES - 1));
+    // One byte more than twice the limit shows that something was cut. The copy frees the rest of a large line.
+    if (this.output.length > 2 * MAX_OUTPUT_BYTES) this.output = Buffer.from(this.output.subarray(-2 * MAX_OUTPUT_BYTES - 1));
   }
 
   private outputText(): string {
-    const text = this.output.toString("utf8");
-    // Drop the word at the cut: a part of a key would escape the redaction.
-    return (this.output.length > MAX_OUTPUT_BYTES ? text.replace(/^\S*/, "") : text).trim();
+    const text = Buffer.from(redactSecrets(this.output.toString("utf8")));
+    // The rest of a key at the start of cut output escapes the redaction. Drop it with the first half, not by
+    // the length of the text: redacted keys can make that so short that the start would stay.
+    const rawWasCut = this.output.length > 2 * MAX_OUTPUT_BYTES;
+    const from = Math.max(text.length - MAX_OUTPUT_BYTES, rawWasCut ? MAX_OUTPUT_BYTES : 0);
+    // Drop the word at the cut, which can start inside a character.
+    return (from > 0 ? text.subarray(from).toString("utf8").replace(/^\S*/, "") : text.toString("utf8")).trim();
   }
 
   private exitFailure({ error, code, output }: Exit): Failure {
