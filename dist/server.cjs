@@ -38015,7 +38015,7 @@ var piRunInput = external_exports.strictObject({
     "pi thinking level from this turn on, such as off, low or high. The model must support it; one without thinking ignores it. Omit it to keep the current one."
   ),
   cwd: external_exports.string().optional().describe(
-    "Absolute path of an existing directory, for a new session. Default: the server's directory."
+    "Absolute path of an existing directory, for a new session or one from before a server restart. Default: the server's directory."
   ),
   verbose: external_exports.boolean().optional().describe(
     "Also return tool_calls (default: false)."

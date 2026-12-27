@@ -230,7 +230,7 @@ export const piRunInput = z.strictObject({
     .string()
     .optional()
     .describe(
-      "Absolute path of an existing directory, for a new session. Default: the server's directory.",
+      "Absolute path of an existing directory, for a new session or one from before a server restart. Default: the server's directory.",
     ),
   verbose: z
     .boolean()

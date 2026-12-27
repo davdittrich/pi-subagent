@@ -8,12 +8,12 @@ Strip these tokens from the arguments first; the last of each kind wins:
 `--digest` or `--no-digest`, `--model <value>`, `--effort <value>`. The rest is
 the prompt.
 
-Call `pi_run` with `prompt` set to the question and
-`task_type: "search"`. Set `model` and `thought_level` to the `--model` and
-`--effort` values when given, verbatim; otherwise omit them. Set
-`digest: true` only when `--digest` was given; otherwise omit `digest`. pi may
-have no web tool. If the reply names no source URL, say so.
-Return the reply with every source URL verbatim. Do not add sources the reply
-does not name.
+Call `pi_run` with `prompt` set to the question, `task_type: "search"`, `cwd`
+set to the project root and `timeout_ms: 1200000`. Set `model` and
+`thought_level` to the `--model` and `--effort` values when given, verbatim;
+otherwise omit them. Set `digest: true` only when `--digest` was given;
+otherwise omit `digest`. pi may have no web tool. If the reply names no source
+URL, say so. Return the reply with every source URL verbatim. Do not add sources
+the reply does not name.
 
 Arguments: $ARGUMENTS

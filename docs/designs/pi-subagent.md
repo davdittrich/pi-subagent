@@ -90,9 +90,6 @@ one-tool contract. Nobody ran them.
   user's pi has no MCP servers today, so there is nothing to measure yet. pi's
   documentation says that the first prompt waits up to 10 s for servers with
   direct tools. If servers are added and start slowly, raise the idle settings.
-* **Claude Code's time limit.** Codex and agy document theirs (see Client
-  entries). For Claude Code only third-party sources were found, and they name a
-  limit of many hours.
 
 ## Critical User Journeys (CUJs)
 
@@ -504,7 +501,8 @@ default.
 ### Client entries
 
 Claude Code uses the plugin manifest. The README shows an entry for the other
-two, each with a longer time limit, because local models can be slow:
+two, each with a longer time limit, because local models can be slow. The limits
+of the clients are:
 
 * **Codex:** `tool_timeout_sec` in `config.toml`. The documented default is
   [60 seconds](https://developers.openai.com/codex/mcp.md). The entry also lists
@@ -513,6 +511,10 @@ two, each with a longer time limit, because local models can be slow:
   Codex forwards to a server.
 * **agy:** `timeoutSeconds` in `mcp_config.json`. The documented default is
   [3 minutes per call](https://antigravity.google/docs/mcp).
+* **Claude Code:** the documented default is about 28 hours per call, and
+  [30 minutes](https://code.claude.com/docs/en/mcp) without a response or progress
+  message. The slash commands thus set `timeout_ms` to 20 minutes. They also name
+  the project root as `cwd`, because the server can run in another directory.
 
 The server sends progress messages during a turn, as the siblings do:
 `Receiving response (<n> bytes)` for text and `<tool name> (<status>)` for
@@ -533,7 +535,7 @@ Only `prompt` is required.
 | `session_id` | Continue this session. Without it, a new session starts. |
 | `task_type` | `search`, `review` or `code`; `code` is the default of a new session |
 | `model`, `thought_level` | Model and thinking level from this turn on |
-| `cwd` | Absolute path of the working directory of a new session; default: the server's directory |
+| `cwd` | Absolute path of the working directory of a new session, or of one from before a server restart; default: the server's directory |
 | `read_only` | `true` or `false` sets the mode |
 | `deny_exec` | `true` removes the built-in shell tools for this call; repeat it in each follow-up |
 | `skill` | pi skill to load |
@@ -682,7 +684,7 @@ drafter states the reason, and the author approved the resulting plan.
 | A `code` call runs commands and edits files without asking, also outside `cwd` | Accepted by author. `deny_exec` and `read_only` remove the built-in tools. The tool description says so. |
 | Text in a reviewed file steers the model, and an extension or MCP tool writes | Accepted. The description says that read-only is not a sandbox. |
 | Shell commands in pi can read the environment of the server, including keys | Accepted. The README says so. Known key patterns are removed from results and logs, but not keys that only pi's `auth.json` holds. |
-| A turn without `timeout_ms` hangs, for example in a tool | Accepted. The client can cancel it. The skill tells the caller to set `timeout_ms`. |
+| A turn without `timeout_ms` hangs, for example in a tool | Accepted. The client can cancel it. The skill tells the caller to set `timeout_ms`, and the slash commands set it. |
 | A longer loop runs through a program that does not pass `PI_SUBAGENT_DEPTH` on | Accepted. The README says so. |
 | Many parallel calls start many pi processes | Accepted. Only idle processes are limited. |
 | Each open client window runs its own MCP server, so each can keep one idle pi | Accepted. The idle time ends it. `idle_processes: 0` avoids it. |

@@ -8,4 +8,4 @@ The call returns a `model_not_found` error. Print only the IDs after
 "Live models:" in its message.
 Say that these IDs are valid for `model`. `model` also accepts `provider/id`,
 an exact id or name, or a unique case-insensitive part of one.
-If the error is `auth_required` or `pi_missing`, print its message and its hint.
+On any other error, print its message and its hint.

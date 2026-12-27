@@ -112,7 +112,7 @@ Only `prompt` is required.
 | `session_id` | Continue this session. Without it, a new session starts. |
 | `task_type` | `search`, `review` or `code`. `code` is the default of a new session. |
 | `model`, `thought_level` | Model and thinking level from this turn on |
-| `cwd` | Absolute path of the working directory of a new session. The default is the server's directory. The directory must exist. |
+| `cwd` | Absolute path of the working directory of a new session, or of one from before a server restart. The default is the server's directory. The directory must exist. |
 | `read_only` | `true` or `false` sets the mode |
 | `deny_exec` | `true` removes the built-in shell tools for this call. Repeat it in each follow-up. |
 | `skill` | pi skill to load. An unknown skill gives `invalid_request`. |
@@ -236,6 +236,9 @@ stops too. pi's session file keeps the work that finished.
 `timeout_ms` limits one turn. When the limit is reached, the call returns
 `timeout` and the partial reply. A turn without `timeout_ms` can hang, for example
 in a tool. The client can cancel it. Always set `timeout_ms`.
+
+The slash commands set 20 minutes, because Claude Code by default ends a call
+that sends no progress for [30 minutes](https://code.claude.com/docs/en/mcp).
 
 Set `timeout_ms` at least 10 seconds below the client's time limit. Otherwise
 the client stops the call before the server returns the partial reply. The cancel

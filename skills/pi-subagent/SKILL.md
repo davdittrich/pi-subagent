@@ -7,7 +7,8 @@ description: Route local-model reviews, web-grounded lookups, coding tasks and b
 
 Use `pi_run` for a pi subagent. Each task type sets the session mode:
 
-- `task_type: "search"`: read-only session, for web-grounded lookups.
+- `task_type: "search"`: read-only session, for web-grounded lookups. pi has a web
+  tool only if the user's setup adds one, so check the reply for source URLs.
 - `task_type: "review"`: read-only session.
 - `task_type: "code"`: read-write session. It is the default of a new session.
 
@@ -26,7 +27,7 @@ Local models are slow and need narrow tasks. Every call should:
 
 1. Keep the task bounded: one question, one review, or one change.
 2. Name the files the model must read or change.
-3. Set `timeout_ms`, from 1 to 2147483647 milliseconds. On `timeout`,
+3. Set `timeout_ms`, such as 1200000 for 20 minutes. On `timeout`,
    `partial_response` holds the text so far.
 
 ## Modes and sessions
@@ -43,8 +44,8 @@ Local models are slow and need narrow tasks. Every call should:
   earlier result to continue that task. History carries over and grows every
   turn.
 - A second call on a running session returns `session_busy`.
-- `cwd` is the absolute path of an existing directory, for a new session.
-  The default is the server's directory.
+- `cwd` is the absolute path of an existing directory, for a new session or one
+  from before a server restart. The default is the server's directory.
 
 ## Model
 

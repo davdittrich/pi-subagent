@@ -8,12 +8,12 @@ Strip these tokens from the arguments first; the last of each kind wins:
 `--digest` or `--no-digest`, `--model <value>`, `--effort <value>`. The rest is
 the prompt.
 
-Call `pi_run` with `prompt` set to the prompt and `cwd` set to the
-project root. Leave `task_type` unset. A new session without `task_type` runs
-read-write, with pi's shell and edit tools. Set `model` and `thought_level` to
-the `--model` and `--effort` values when given, verbatim; otherwise omit them.
-Set `digest: true` only when `--digest` was given; otherwise omit `digest`. Do
-not read files first. The subagent reads them itself. Return its findings and
-keep every file:line reference.
+Call `pi_run` with `prompt` set to the prompt, `cwd` set to the project root and
+`timeout_ms: 1200000`. Leave `task_type` unset. A new session without
+`task_type` runs read-write, with pi's shell and edit tools. Set `model` and
+`thought_level` to the `--model` and `--effort` values when given, verbatim;
+otherwise omit them. Set `digest: true` only when `--digest` was given;
+otherwise omit `digest`. Do not read files first. The subagent reads them
+itself. Return its findings and keep every file:line reference.
 
 Arguments: $ARGUMENTS
