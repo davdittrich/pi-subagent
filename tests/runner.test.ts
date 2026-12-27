@@ -689,6 +689,16 @@ describe("secrets", { concurrency: 4 }, () => {
       assertClean(w, result);
     }));
 
+  it("keeps a key out of progress messages", TEST, () =>
+    withServer({ FAKE_PI_API_KEY: KEY }, async ({ client }) => {
+      const messages: string[] = [];
+      await client.callTool({ name: "pi_run", arguments: { prompt: "[[fake:leak_tool]]" } }, undefined, {
+        onprogress: (p) => messages.push(p.message!),
+      });
+      const ends = ["running", "completed", "running", "failed"];
+      assert.deepEqual(messages.slice(0, 4), ends.map((end) => `[redacted] (${end})`));
+    }));
+
   it("keeps a key out of error messages, session IDs and the log", TEST, () =>
     withServer({ FAKE_PI_API_KEY: KEY }, async (w) => {
       fs.writeFileSync(path.join(w.dir, `${KEY}.jsonl`), "{}\n");

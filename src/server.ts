@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { piRunInput } from "./routing.js";
+import { piRunInput, redactSecrets } from "./routing.js";
 import type { ProgressInfo } from "./rpc.js";
 import { PiRunner } from "./runner.js";
 import pkg from "../package.json" with { type: "json" };
@@ -47,7 +47,7 @@ server.registerTool(
           params: {
             progressToken,
             progress: progressCounter,
-            message,
+            message: redactSecrets(message),
           },
         })
         // Progress is optional: a message that cannot be sent must not end the call.

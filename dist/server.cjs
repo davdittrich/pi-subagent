@@ -37900,7 +37900,7 @@ server.registerTool(
         params: {
           progressToken,
           progress: progressCounter,
-          message
+          message: redactSecrets(message)
         }
       }).catch(() => {
       });

@@ -839,8 +839,9 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
    * `redactSecrets` runs on every string of the finished result, after the
      `json_schema` check, and on each log line. Of the field names, only those
      inside `structured_output` and `usage` are redacted, at any depth: a model,
-     pi or an extension chooses them. The server defines all others. Progress
-     messages name only the tool, so they need no redaction.
+     pi or an extension chooses them. The server defines all others. `server.ts`
+     redacts each progress message when it sends it, because an extension chooses
+     the names of its tools.
    * Create the record of a new session before its prompt is sent, so that a
      second call on it is refused. Store a changed mode only after `setup`
      succeeds, as the sibling does.

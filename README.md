@@ -330,8 +330,8 @@ let a call edit files or run commands.
 - Text in a file that the model reads can steer the model. An extension or an MCP
   tool can write files, also in a read-only session.
 - Shell commands in pi can read the environment of the server, including API
-  keys. The server removes known key patterns from results and logs. It cannot
-  remove keys that only pi's `auth.json` holds.
+  keys. The server removes known key patterns from results, progress messages and
+  logs. It cannot remove keys that only pi's `auth.json` holds.
 - An `sk-` token counts as a key only if it has 6 or more letters, digits, `_` or
   `-` after `sk-` and holds a digit or a capital letter. Others, such as
   `sk-local-secret` or `sk-1234`, stay in the text unless the next rule applies.
