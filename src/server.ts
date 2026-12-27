@@ -13,7 +13,7 @@ const server = new McpServer({
   version: pkg.version,
 });
 
-server.registerTool(
+const tool = server.registerTool(
   "pi_run",
   {
     title: "Run pi Subagent",
@@ -118,6 +118,14 @@ async function shutdownAndExit(): Promise<void> {
     process.exit(1);
   }
 }
+
+// The model of this agent must never call itself: it does not see the tool.
+// The name is matched exactly, because a prefix would hit foreign clients.
+server.server.oninitialized = () => {
+  if (!process.env.PI_SUBAGENT_DEPTH && server.server.getClientVersion()?.name !== "pi") return;
+  tool.disable();
+  process.stderr.write("[pi-subagent] pi_run is hidden: the caller is, or runs inside, pi.\n");
+};
 
 server.server.onerror = (err) => {
   process.stderr.write(`[pi-subagent] MCP protocol error: ${String(err)}\n`);

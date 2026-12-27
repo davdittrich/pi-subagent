@@ -34,7 +34,7 @@ type FakeCommand = { pid: number; command: { type: string; message: string } };
 const records = <T>(file: string): T[] =>
   fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").slice(0, -1).map((line) => JSON.parse(line) as T) : [];
 
-async function serve(dir: string, env: Record<string, string>, fn: (w: World) => Promise<void>): Promise<void> {
+async function serve(dir: string, env: Record<string, string>, fn: (w: World) => Promise<void>, clientName?: string): Promise<void> {
   const fakeLog = path.join(dir, "fake.log");
   const logFile = path.join(dir, "server.log");
   const fakeEnv = { FAKE_PI_LOG: fakeLog, FAKE_PI_SESSIONS: dir, PI_SUBAGENT_LOG_FILE: logFile };
@@ -57,15 +57,15 @@ async function serve(dir: string, env: Record<string, string>, fn: (w: World) =>
         prompts: () => sent().filter((r) => r.command.type === "prompt").map((r) => r.command.message),
         log: () => records<LogLine>(logFile),
       });
-    });
+    }, clientName);
   } finally {
     // A failed test must leave no process behind.
     for (const { pid } of starts()) if (alive(pid)) process.kill(pid, "SIGKILL");
   }
 }
 
-const withServer = (env: Record<string, string>, fn: (w: World) => Promise<void>): Promise<void> =>
-  withTmpDir("pi-run-", (dir) => serve(dir, env, fn));
+const withServer = (env: Record<string, string>, fn: (w: World) => Promise<void>, clientName?: string): Promise<void> =>
+  withTmpDir("pi-run-", (dir) => serve(dir, env, fn, clientName));
 
 async function progress(client: Client, prompt: string): Promise<string[]> {
   const messages: string[] = [];
@@ -751,12 +751,30 @@ describe("errors", { concurrency: 4 }, () => {
       }));
   }
 
-  it("returns invalid_request inside a delegated pi", TEST, () =>
-    withServer({ PI_SUBAGENT_DEPTH: "1" }, async ({ fails, starts }) => {
-      const error = await fails({}, "invalid_request");
-      assert.equal(error.hint, "Do the task yourself. pi_run cannot run inside pi_run.");
-      assert.equal(starts().length, 0);
-    }));
+  for (const [caller, env, clientName] of [
+    ["pi itself", {}, "pi"],
+    ["a server inside a delegated pi", { PI_SUBAGENT_DEPTH: "1" }, undefined],
+  ] as const) {
+    it(`hides pi_run from ${caller}`, TEST, () =>
+      withServer(env, async ({ client, stderr, starts }) => {
+        assert.deepEqual((await client.listTools()).tools, []);
+        const res = await client.callTool({ name: "pi_run", arguments: { prompt: "hi" } });
+        assert.equal(res.isError, true);
+        assert.match((res.content as Array<{ text: string }>)[0]!.text, /Tool pi_run disabled/);
+        assert.equal(starts().length, 0);
+        await until("the reason on stderr", () => stderr().includes("pi_run is hidden"));
+      }, clientName));
+  }
+
+  for (const [caller, env, clientName] of [
+    ["an empty PI_SUBAGENT_DEPTH", { PI_SUBAGENT_DEPTH: "" }, undefined],
+    ["a client whose name only starts with pi", {}, "pipeline"],
+  ] as const) {
+    it(`shows pi_run with ${caller}`, TEST, () =>
+      withServer(env, async ({ client }) => {
+        assert.deepEqual((await client.listTools()).tools.map((t) => t.name), ["pi_run"]);
+      }, clientName));
+  }
 
   it("returns pi_missing for a command that does not exist", TEST, () =>
     withServer({ PI_SUBAGENT_PI_CMD: '["/nonexistent/pi"]' }, async ({ fails }) => {

@@ -131,9 +131,6 @@ export function failed(
   return { ok: false, error: { ...error, ...extra } };
 }
 
-// invalid_request because PI_SUBAGENT_DEPTH is set: this server runs inside a delegated pi.
-export const DEPTH_HINT = "Do the task yourself. pi_run cannot run inside pi_run.";
-
 const DIGEST_CONTRACT =
   "\n\n---\nOUTPUT CONTRACT (digest): Return ONLY a compressed digest — key findings, decisions, and file:line references. Do NOT echo file contents or restate the input. Omit preamble and narration.\n";
 

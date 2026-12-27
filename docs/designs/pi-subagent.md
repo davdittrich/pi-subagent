@@ -201,12 +201,10 @@ because pi 1.12.0 offers `+powershell` to the model on Linux too (tested).
 
 ### One call, step by step
 
-1. **Check** the input. Refuse the call if `PI_SUBAGENT_DEPTH` is set and not
-   empty, because then this server runs inside a delegated pi. A known session
-   keeps its directory: return `invalid_request` if the call names another `cwd`,
-   as the sibling does. Return `session_busy` if the session already runs a turn.
-   Mark the given `session_id` as busy in this step, before any wait, also if the
-   server does not know it.
+1. **Check** the input. A known session keeps its directory: return
+   `invalid_request` if the call names another `cwd`, as the sibling does. Return
+   `session_busy` if the session already runs a turn. Mark the given `session_id`
+   as busy in this step, before any wait, also if the server does not know it.
 2. **Get a process.** Reuse the session's live process if it still runs, its
    flags match, the session file is unchanged and the session's directory exists.
    Otherwise stop it, check the directory, and start pi there with
@@ -448,6 +446,13 @@ passes on to its MCP servers (tested). A longer loop, such as pi to Codex to
 `pi_run`, is stopped only if the program in the middle passes the variable on.
 The Codex entry in the README does that.
 
+The server does not offer `pi_run` to pi itself. After initialization it
+disables the tool if `PI_SUBAGENT_DEPTH` is set and not empty, or if the name of
+the MCP client is exactly `pi`, and it writes one line to stderr that says why.
+`tools/list` is then empty, and a direct call is rejected. The model thus pays
+for no tool schema and no wasted call. The name is matched exactly, because a
+prefix would hit foreign clients.
+
 ### Results
 
 If a cancel or `timeout_ms` fired before the turn settled, it decides the code.
@@ -490,7 +495,6 @@ The codes are those of `qwen-subagent`, with `pi_missing` for `qwen_missing`.
 | Situation | Code |
 | --- | --- |
 | Bad input, missing directory, another `cwd` for a known session, unknown session, unknown skill, unsupported level of a thinking model | `invalid_request` |
-| Call from inside a delegated pi | `invalid_request` |
 | `pi` cannot be started | `pi_missing` |
 | Model error that starts with 401 or 403 | `auth_required` |
 | No usable model, the session's model is gone or has no key, or no unique match; the message lists the live models | `model_not_found` |
@@ -760,8 +764,6 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
      * `protocol_error`: "Check PI_SUBAGENT_LOG_FILE and pi --version." If a
        model error starts with `Connection error`, the hint is "Check that the
        model server runs." An unreachable server gave that text (tested).
-     * A refusal because of `PI_SUBAGENT_DEPTH` has its own hint: "Do the task
-       yourself. pi_run cannot run inside pi_run."
    * `refusalWarning`: name the cancelled dialogs instead of refused
      permissions.
    * Request validation: `piRunInput` is the only schema of the arguments, and
@@ -1070,7 +1072,7 @@ then `PiProcess` before `pi_run`.
 | 6 Sessions | | Changed session file, two calls at once on an ID that the server does not know, another `cwd`, crash in a turn, `moved`, no session file | Resume after an idle stop and after a server restart; both session messages of pi; partial and path-like ID; two sessions at once |
 | 7 Cancel | Ignored `abort`, a command that still runs at `abort`, ignored SIGTERM | Cancel during start; shutdown during start and with an ignored SIGTERM | Cancel; timeout with partial text; a shell `sleep` is gone after `abort` and after two SIGTERM; pi with an MCP server that ignores SIGTERM ends within 3.5 s |
 | 8 Errors | Bad lines, split characters, both size limits, no answer to a command, dialog in a turn and at start | Each row of "Results"; missing `cwd`; missing `pi`; pi stopped after `rejected` and `too_large`; no key in results or log, also at a cut | 401, 429, model server down, no model, broken extension, tool that ends the run, extension commands that start a run, refused moves to another session |
-| 9 Loop | | Refusal when `PI_SUBAGENT_DEPTH` is set and not empty | `mcp__*__pi_run` is not offered; another tool of the same MCP server is. That server has `"exposure": "direct"` |
+| 9 Loop | | Empty `tools/list`, rejected call and no child for client `pi` or a set `PI_SUBAGENT_DEPTH`; the tool for an empty variable and a client `pipeline` | `mcp__*__pi_run` is not offered; another tool of the same MCP server is. That server has `"exposure": "direct"` |
 
 A test for something that must be absent also runs the opposite case. For
 example, the read-only test first shows that the same `write` call creates a

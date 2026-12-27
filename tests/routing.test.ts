@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { readFileSync } from "node:fs";
 import {
-  DEPTH_HINT,
   ERROR_HINTS,
   appendOutputContract,
   buildPrompt,
@@ -55,7 +54,7 @@ describe("release version", () => {
   });
 });
 
-describe("ERROR_HINTS and DEPTH_HINT", () => {
+describe("ERROR_HINTS", () => {
   it("holds the design's hints", () => {
     const rows: Array<[ErrorCode, string]> = [
       ["pi_missing", "Install pi and put it on PATH, or set pi_cmd."],
@@ -70,7 +69,6 @@ describe("ERROR_HINTS and DEPTH_HINT", () => {
       ["protocol_error", "Check PI_SUBAGENT_LOG_FILE and pi --version."],
     ];
     for (const [code, hint] of rows) assert.equal(ERROR_HINTS[code], hint, code);
-    assert.equal(DEPTH_HINT, "Do the task yourself. pi_run cannot run inside pi_run.");
   });
 });
 

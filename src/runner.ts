@@ -3,7 +3,6 @@ import {
   buildPrompt,
   checkJsonReply,
   classifyError,
-  DEPTH_HINT,
   failed,
   parseCount,
   parsePiCmd,
@@ -116,9 +115,6 @@ export class PiRunner {
     startTime: number,
   ): Promise<PiRunResult> {
     if (this.shuttingDown) return failed("protocol_error", SHUTTING_DOWN);
-    if (process.env.PI_SUBAGENT_DEPTH) {
-      return failed("invalid_request", "This server runs inside a delegated pi.", { hint: DEPTH_HINT });
-    }
     const validated = validateRequest(input);
     if (!validated.ok) return validated;
     const req = validated.value;

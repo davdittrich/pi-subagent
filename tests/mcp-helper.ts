@@ -20,8 +20,9 @@ export const fakePiCmd = (): string[] => [process.execPath, fakePiPath];
 export async function withMcpClient<T>(
   extraEnv: Record<string, string>,
   fn: (client: Client, transport: StdioClientTransport) => Promise<T>,
+  clientName = "e2e-test-client",
 ): Promise<T> {
-  const client = new Client({ name: "e2e-test-client", version: "0.1.0" });
+  const client = new Client({ name: clientName, version: "0.1.0" });
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (v === undefined || k.startsWith("PI_SUBAGENT_") || KEY_NAME.test(k)) continue;
