@@ -1,12 +1,13 @@
 # pi-subagent
 
-Run local and cloud LLMs from pi as subagents inside Claude Code.
+Run local and cloud LLMs from pi as subagents inside Claude Code, Codex, agy and
+Qwen Code.
 
 `pi-subagent` is a Claude Code plugin that lets Claude delegate a task to any
 model configured in [pi](https://github.com/earendil-works/pi)
 (`pi-coding-agent`) through one MCP tool, `pi_run`. The model can run on your
-own machine, for example on llama.cpp, or at a cloud provider. Codex and agy can
-call the same MCP server.
+own machine, for example on llama.cpp, or at a cloud provider. Codex, agy and
+Qwen Code can call the same MCP server.
 
 The plugin adds four slash commands: `/pi-subagent:pi`,
 `/pi-subagent:pi-search`, `/pi-subagent:pi-review` and
@@ -42,6 +43,10 @@ The plugin is tested on Linux only. See [Tested versions](#tested-versions).
 
 ## Install
 
+Do not add the server to pi. An agent must not call itself, so the server hides
+`pi_run` from pi. It also hides `pi_run` from an agent that works on a task for
+pi, if each agent on the way passes `PI_SUBAGENT_DEPTH` on.
+
 ### Claude Code
 
 Register the repository as a marketplace, then install the plugin:
@@ -63,8 +68,8 @@ plugin, run `claude plugin uninstall pi-subagent`.
 
 ### Codex
 
-Codex and agy get no plugin. Clone the repository and add an MCP entry that
-points to `dist/server.cjs`. Use an absolute path.
+Codex, agy and Qwen Code get no plugin. Clone the repository and add an MCP
+entry that points to `dist/server.cjs`. Use an absolute path.
 
 ```toml
 [mcp_servers.pi-subagent]
@@ -73,13 +78,16 @@ args = ["/absolute/path/to/pi-subagent/dist/server.cjs"]
 # 600 seconds is an example. The documented Codex default is 60 seconds.
 tool_timeout_sec = 600
 # Add the variables that pi needs, such as API keys or LLAMA_BASE_URL.
-env_vars = ["PI_SUBAGENT_DEPTH", "LLAMA_BASE_URL"]
+env_vars = [
+  "PI_SUBAGENT_DEPTH", "AGY_SUBAGENT_DEPTH", "CODEX_SUBAGENT_DEPTH",
+  "QWEN_SUBAGENT_DEPTH", "LLAMA_BASE_URL",
+]
 ```
 
-Codex forwards only the variables that `env_vars` lists. `PI_SUBAGENT_DEPTH`
-tells a nested call that it runs inside a delegated pi. Keep it in the list, so
-that the loop guard works. Settings such as `PI_SUBAGENT_IDLE_MS` also reach the
-server only through `env_vars`.
+Codex forwards only the variables that `env_vars` lists. The `*_SUBAGENT_DEPTH`
+variables tell a nested server which agent already works on the task. Keep them
+in the list, so that no agent calls itself through another one. Settings such
+as `PI_SUBAGENT_IDLE_MS` also reach the server only through `env_vars`.
 
 ### agy
 
@@ -97,10 +105,20 @@ Clone the repository and add an entry to `mcp_config.json`. Use an absolute path
 }
 ```
 
-The documented agy default is 3 minutes per call. 600 seconds is an example. It
-is not known yet whether agy passes your `PI_SUBAGENT_*` variables to the server.
+The documented agy default is 3 minutes per call. 600 seconds is an example. agy
+passes its environment to the server, `PI_SUBAGENT_*` variables included.
 
-Local models can be slow, so set the client limit high in both programs. See
+### Qwen Code
+
+Clone the repository and add the server. Use an absolute path. `--timeout` is in
+milliseconds, and the default is 10 minutes.
+
+```bash
+qwen mcp add --timeout 1800000 pi-subagent \
+  node /absolute/path/to/pi-subagent/dist/server.cjs
+```
+
+Local models can be slow, so set the client limit high in each program. See
 [Timeouts](#timeouts).
 
 ## Quick look
@@ -207,10 +225,9 @@ tools from pi. It does not judge what the remaining tools do.
   first 10. An extension that asks before a tool call can then refuse that call.
 - An extension cannot move pi to another session. The server refuses
   `newSession`, `fork` and `switchSession` of an extension, and a warning says so.
-- `pi_run` cannot run inside `pi_run`. A longer loop, such as pi to Codex to
-  `pi_run`, stops only when the program in the middle passes `PI_SUBAGENT_DEPTH`
-  on. The [Codex entry](#codex) in this README does that. Other programs must do
-  it too.
+- pi cannot call `pi_run`, and neither can an agent that works on a task for
+  pi. The second rule holds only when each program on the way passes
+  `PI_SUBAGENT_DEPTH` on. The [Codex entry](#codex) in this README does that.
 
 [Known limits and privacy](#known-limits-and-privacy) says which keys the server
 removes from its output.
@@ -422,7 +439,7 @@ and prints the live IDs from the `model_not_found` message. Use one as the
 
 | Code | When |
 | --- | --- |
-| `invalid_request` | bad input, a missing directory, another `cwd` for a known session, an unknown session, an unknown skill, an unsupported level of a thinking model, or a call from inside a delegated pi |
+| `invalid_request` | bad input, a missing directory, another `cwd` for a known session, an unknown session, an unknown skill, or an unsupported level of a thinking model |
 | `pi_missing` | `pi` cannot be started |
 | `auth_required` | a model error that starts with 401 or 403 |
 | `model_not_found` | no usable model, the session's model is gone or has no key, or no unique match; the message lists the live models |
