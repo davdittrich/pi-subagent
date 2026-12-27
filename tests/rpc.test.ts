@@ -350,6 +350,15 @@ describe("turn", { concurrency: true }, () => {
     assert.equal(result.text, "fake reply");
   });
 
+  it("does not end a turn on the late agent_settled of an earlier run", () =>
+    withFake({}, async ({ pi }) => {
+      await setUp(pi);
+      assert.equal((await turn(pi, "[[fake:late_settled]]")).handled, true);
+      const result = await turn(pi, "hi");
+      assert.equal(result.failure, null);
+      assert.equal(result.text, "fake reply");
+    }));
+
   it("reports that a handled prompt moved pi to another session", () =>
     withFake({}, async ({ pi }) => {
       const { sessionId } = await setUp(pi);

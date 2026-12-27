@@ -36,6 +36,7 @@
 //   touch_file      the session file changes 100 ms after the turn
 //   retry           a message that ends in an error, then the reply
 //   handled_run     handled, but the command starts its own run, which replies after 200 ms
+//   late_settled    the same, but pi is idle before agent_settled, which arrives only after the next prompt
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -91,6 +92,7 @@ let model = flags.has("no_model") ? null : MODELS[0];
 let thinkingLevel = "medium";
 let running = false;
 let endRun = null;
+let settleLate = null;
 let answerDialog = null;
 let sessionId = randomUUID();
 let sessionFile = null;
@@ -228,6 +230,7 @@ const RUNS = {
     await sleep(200);
     await message("fake reply");
   },
+  late_settled: async () => {},
 };
 
 async function run(name, text) {
@@ -236,6 +239,7 @@ async function run(name, text) {
   await (RUNS[name] ?? RUNS.default)();
   store({ type: "message", prompt: text });
   running = false;
+  if (name === "late_settled") await new Promise((resolve) => (settleLate = resolve));
   await send({ type: "agent_settled", aborted: false });
   if (name === "touch_file") setTimeout(() => store({ type: "touched" }), 100);
 }
@@ -246,12 +250,14 @@ async function prompt({ id, message: text }) {
   const reply = (data) => send({ id, type: "response", command: "prompt", ...data });
   mode = /\[\[fake:(\w+)\]\]/.exec(text)?.[1] ?? "default";
   if (mode === "slow_command") return;
+  settleLate?.();
+  settleLate = null;
   if (running) return reply({ success: false, error: "Agent is already processing." });
   if (mode === "reject") return reply({ success: false, error: "fake rejection" });
-  const handled = ["handled", "moved", "handled_run"].includes(mode);
+  const handled = ["handled", "moved", "handled_run", "late_settled"].includes(mode);
   if (mode === "moved") sessionId = randomUUID();
   // Set before the answer, as pi does, so that get_state right after it reports the run.
-  running = !handled || mode === "handled_run";
+  running = !handled || mode === "handled_run" || mode === "late_settled";
   await reply({ success: true, data: { disposition: handled ? "handled" : "started" } });
   if (running) await run(mode, text);
 }
