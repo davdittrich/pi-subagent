@@ -420,13 +420,15 @@ export function turnReport(
   verbose: boolean,
 ): TurnReport {
   const report: TurnReport = {};
+  // One copy for all tools, because `process.env` is slow to read.
+  const env = { ...process.env };
   if (verbose) {
-    report.tool_calls = turn.tools.map((t) => ({ kind: t.name, title: clip(t.arguments, 100), status: t.status }));
+    report.tool_calls = turn.tools.map((t) => ({ kind: t.name, title: clip(t.arguments, 100, env), status: t.status }));
   }
   const toolErrors = summarizeToolErrors(
     turn.tools
       .filter((t) => t.status === "failed")
-      .map((t) => ({ tool: t.name, error: clip(t.error ?? "failed", 200) })),
+      .map((t) => ({ tool: t.name, error: clip(t.error ?? "failed", 200, env) })),
   );
   if (toolErrors.length > 0) report.tool_errors = toolErrors.slice(0, MAX_TOOL_ERRORS);
   const warnings = turn.dialogs.length > 0 ? [refusalWarning(turn.dialogs)] : [];
@@ -626,8 +628,8 @@ export function redactSecrets(
 }
 
 // Redacts before the cut, because a part of a key could remain otherwise.
-export function clip(text: string, n: number): string {
-  return redactSecrets(text).slice(0, n);
+export function clip(text: string, n: number, env = process.env): string {
+  return redactSecrets(text, env).slice(0, n);
 }
 
 export function classifyError(failure: Failure): { error_code: ErrorCode; hint: string } {

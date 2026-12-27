@@ -38197,11 +38197,12 @@ function refusalWarning(titles) {
 }
 function turnReport(turn, verbose) {
   const report = {};
+  const env = { ...process.env };
   if (verbose) {
-    report.tool_calls = turn.tools.map((t) => ({ kind: t.name, title: clip(t.arguments, 100), status: t.status }));
+    report.tool_calls = turn.tools.map((t) => ({ kind: t.name, title: clip(t.arguments, 100, env), status: t.status }));
   }
   const toolErrors = summarizeToolErrors(
-    turn.tools.filter((t) => t.status === "failed").map((t) => ({ tool: t.name, error: clip(t.error ?? "failed", 200) }))
+    turn.tools.filter((t) => t.status === "failed").map((t) => ({ tool: t.name, error: clip(t.error ?? "failed", 200, env) }))
   );
   if (toolErrors.length > 0) report.tool_errors = toolErrors.slice(0, MAX_TOOL_ERRORS);
   const warnings = turn.dialogs.length > 0 ? [refusalWarning(turn.dialogs)] : [];
@@ -38324,8 +38325,8 @@ function redactSecrets(text, env = process.env) {
   }
   return out + text.slice(end);
 }
-function clip(text, n) {
-  return redactSecrets(text).slice(0, n);
+function clip(text, n, env = process.env) {
+  return redactSecrets(text, env).slice(0, n);
 }
 function classifyError(failure2) {
   const as = (error_code, hint = ERROR_HINTS[error_code]) => ({ error_code, hint });
