@@ -525,6 +525,11 @@ describe("piArgs", () => {
 });
 
 describe("redactSecrets", () => {
+  it("removes a key that JSON escapes", () => {
+    const env = { A_KEY: 'quote"and\\slash' };
+    assert.equal(redactSecrets(JSON.stringify({ command: `use ${env.A_KEY} now` }), env), '{"command":"use [redacted] now"}');
+  });
+
   it("removes sk- tokens and the values of key variables", () => {
     const env = {
       A_KEY: "value-aaaa",

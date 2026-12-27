@@ -537,7 +537,10 @@ export function redactSecrets(
   for (const m of text.matchAll(/\bsk-[A-Za-z0-9_-]{6,}/g)) spans.push([m.index, m.index + m[0].length]);
   for (const [name, value] of Object.entries(env)) {
     if (!value || value.length < 8 || !/_(KEY|TOKEN|SECRET|PASSWORD)$/.test(name)) continue;
-    for (let i = text.indexOf(value); i >= 0; i = text.indexOf(value, i + 1)) spans.push([i, i + value.length]);
+    // Tool arguments are JSON text, where a key can be escaped.
+    for (const form of new Set([value, JSON.stringify(value).slice(1, -1)])) {
+      for (let i = text.indexOf(form); i >= 0; i = text.indexOf(form, i + 1)) spans.push([i, i + form.length]);
+    }
   }
   spans.sort((a, b) => a[0] - b[0]);
   let out = "";
