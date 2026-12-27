@@ -716,12 +716,14 @@ describe("pi_run against the real pi", { skip, concurrency: 4 }, () => {
         w,
         async (client) => {
           w.agentFile("extensions/probe.ts", EXTENSION);
-          const { session_id } = await ok(client, w, { prompt: "one" });
-          // The move comes after the result. Without the refusal, it took less than 0.5 s.
+          const first = await ok(client, w, { prompt: "one" });
+          const { session_id } = first;
+          // The move comes after the turn. Without the refusal, it took less than 0.5 s.
           await sleep(1000);
-          const result = await ok(client, w, { prompt: "two", session_id });
+          const second = await ok(client, w, { prompt: "two", session_id });
           assert.match(fs.readFileSync(sessionFile(w, session_id), "utf8"), /"two"/);
-          assert.match(result.warnings.join("\n"), /refused to leave this session/);
+          // The refusal can still arrive before the first result leaves.
+          assert.match([first, second].flatMap((r) => r.warnings ?? []).join("\n"), /refused to leave this session/);
         },
         { PROBE_MOVE: "late" },
       ),
