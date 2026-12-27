@@ -36673,7 +36673,6 @@ function failed(error_code, message, extra = {}) {
 }
 var DEPTH_HINT = "Do the task yourself. pi_run cannot run inside pi_run.";
 var DIGEST_CONTRACT = "\n\n---\nOUTPUT CONTRACT (digest): Return ONLY a compressed digest \u2014 key findings, decisions, and file:line references. Do NOT echo file contents or restate the input. Omit preamble and narration.\n";
-var SKILL_NAME = /^[A-Za-z0-9_.:-]{1,100}$/;
 var SESSION_ID = /^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 function appendOutputContract(prompt, digest, jsonSchema) {
   let out = digest ? prompt + DIGEST_CONTRACT : prompt;
@@ -36764,9 +36763,6 @@ function validateRequest(input2) {
     return failed("invalid_request", "cwd must be a non-empty absolute path when set.");
   }
   const cwdExplicit = input2.cwd === void 0 ? void 0 : import_node_path.default.resolve(input2.cwd);
-  if (skill !== void 0 && !SKILL_NAME.test(skill)) {
-    return failed("invalid_request", "skill must match [A-Za-z0-9_.:-], 1-100 characters, when set.");
-  }
   let json2;
   if (json_schema !== void 0) {
     try {

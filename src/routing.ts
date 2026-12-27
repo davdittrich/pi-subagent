@@ -131,8 +131,6 @@ export const DEPTH_HINT = "Do the task yourself. pi_run cannot run inside pi_run
 const DIGEST_CONTRACT =
   "\n\n---\nOUTPUT CONTRACT (digest): Return ONLY a compressed digest — key findings, decisions, and file:line references. Do NOT echo file contents or restate the input. Omit preamble and narration.\n";
 
-const SKILL_NAME = /^[A-Za-z0-9_.:-]{1,100}$/;
-
 // pi also takes a file path or the start of an ID, so two callers could run two processes on one session.
 const SESSION_ID = /^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 
@@ -283,9 +281,6 @@ export function validateRequest(
     return failed("invalid_request", "cwd must be a non-empty absolute path when set.");
   }
   const cwdExplicit = input.cwd === undefined ? undefined : path.resolve(input.cwd);
-  if (skill !== undefined && !SKILL_NAME.test(skill)) {
-    return failed("invalid_request", "skill must match [A-Za-z0-9_.:-], 1-100 characters, when set.");
-  }
 
   let json: ValidatedRequest["json"];
   if (json_schema !== undefined) {

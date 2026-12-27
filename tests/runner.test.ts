@@ -131,20 +131,24 @@ describe("contract", { concurrency: 4 }, () => {
       assert.match(four!, /^four\n\n---\nOUTPUT CONTRACT \(json\)/);
     }));
 
-  it("loads the review_skill for a review call only", TEST, () =>
+  it("loads a skill that pi lists, and the review_skill for a review call only", TEST, () =>
     withServer({ PI_SUBAGENT_REVIEW_SKILL: "fake-skill" }, async ({ ok, prompts }) => {
       const { session_id } = await ok({ prompt: "one", task_type: "review" });
       await ok({ prompt: "two", session_id });
       assert.match(prompts()[0]!, /^\/skill:fake-skill one/);
       assert.equal(prompts()[1], "two");
+      await ok({ prompt: "three", session_id, skill: "c++" });
+      assert.match(prompts()[2]!, /^\/skill:c\+\+ three/);
     }));
 
-  it("refuses a review whose review_skill pi cannot load, and leaves other calls alone", TEST, async () => {
+  it("refuses a skill or review_skill that pi cannot load, and leaves other calls alone", TEST, async () => {
     for (const setting of ["/fake-skill", "two words", "demo"]) {
       await withServer({ PI_SUBAGENT_REVIEW_SKILL: setting }, async ({ ok, fails, prompts }) => {
-        const error = await fails({ task_type: "review" }, "invalid_request");
-        const start = `SKILL_NOT_FOUND: pi has no skill "${setting}". Available skills: fake-skill.`;
-        assert.ok(error.message.startsWith(start), error.message);
+        const start = `SKILL_NOT_FOUND: pi has no skill "${setting}". Available skills: fake-skill, c++.`;
+        for (const args of [{ task_type: "review" }, { skill: setting }]) {
+          const error = await fails(args, "invalid_request");
+          assert.ok(error.message.startsWith(start), error.message);
+        }
         assert.deepEqual(prompts(), []);
         await ok({ task_type: "review", skill: "fake-skill" });
         assert.match(prompts()[0]!, /^\/skill:fake-skill /);

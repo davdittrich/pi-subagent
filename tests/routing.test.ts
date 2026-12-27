@@ -206,8 +206,6 @@ describe("validateRequest", () => {
       { prompt: "p", thought_level: "  " },
       { prompt: "p", cwd: "relative" },
       { prompt: "p", cwd: " " },
-      { prompt: "p", skill: "a b" },
-      { prompt: "p", skill: "x".repeat(101) },
       { prompt: "p", json_schema: { $ref: "#/nope" } },
       { prompt: "p", timeout_ms: 0 },
       { prompt: "p", timeout_ms: 1.5 },

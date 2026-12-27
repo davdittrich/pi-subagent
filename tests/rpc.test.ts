@@ -266,7 +266,7 @@ describe("setup", { concurrency: true }, () => {
       const failure = await pi.setup({ skill: "nope", model: "other" });
       assert.ok("kind" in failure);
       assert.equal(failure.kind, "invalid");
-      assert.match(failure.text, /^SKILL_NOT_FOUND.*"nope".*Available skills: fake-skill\..*trusted project/);
+      assert.match(failure.text, /^SKILL_NOT_FOUND.*"nope".*Available skills: fake-skill, c\+\+\..*trusted project/);
       assert.deepEqual(commands().map((c) => c.type), ["get_state", "get_commands", "get_commands"]);
     }));
 
