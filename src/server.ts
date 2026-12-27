@@ -128,6 +128,7 @@ server.registerTool(
             message,
           },
         })
+        // Progress is optional: a message that cannot be sent must not end the call.
         .catch(() => {});
     };
 

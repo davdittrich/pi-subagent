@@ -576,6 +576,7 @@ class RpcProcess implements PiProcess {
       this.limits.settleMs,
     );
     const settle = async () => {
+      // `abort` decides the outcome: a pi that failed here fails there too, or settles without it.
       this.command("clear_queue").catch(() => {});
       await this.command("abort");
       // An extension command that still runs does not hold back the answer to `abort`.
