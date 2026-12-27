@@ -942,8 +942,8 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
 17. **`package.json` and `package-lock.json`**: version 0.1.0 and the sibling's
     scripts, plus `smoke`. The dependencies equal the sibling's:
     `@modelcontextprotocol/sdk` and `zod`, with `esbuild`, `tsx`, `typescript`
-    and `@types/node` for development. Node 20 or later runs the server. pi from
-    npm needs Node 22.19 or later.
+    and `@types/node` for development. Node 20.3 or later runs the server. pi
+    from npm needs Node 22.19 or later.
 
 18. **`tsconfig.json`, `.rumdl.toml`, `.gitignore`**: copied. `.gitignore` also
     lists `prototype/`, `concepts_brief.md`, `design_draft.md` and

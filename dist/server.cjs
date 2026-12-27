@@ -37841,7 +37841,7 @@ var package_default = {
   private: true,
   type: "module",
   engines: {
-    node: ">=20"
+    node: ">=20.3.0"
   },
   scripts: {
     typecheck: "tsc --noEmit",
