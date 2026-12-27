@@ -363,8 +363,8 @@ digit at both ends. Step 3 then compares the full ID.
   not included.
 * Keep the last 64 KiB of stderr for error messages. Keep twice as much raw
   output, redact it, and drop its first half if it was cut there. The rest of a
-  key at that cut is then never returned. Output that consists mostly of keys
-  can lose more than its first half.
+  key at that cut is then never returned. This holds for keys up to 64 KiB.
+  Output that consists mostly of keys can lose more than its first half.
 
 ### Extension dialogs
 

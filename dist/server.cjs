@@ -37009,6 +37009,7 @@ function start(cmd, args, cwd, limits = {}) {
 var MAX_RECORD_BYTES = 64 * 1024 * 1024;
 var MAX_REPLY_BYTES = 4 * 1024 * 1024;
 var MAX_OUTPUT_BYTES = 64 * 1024;
+var RAW_OUTPUT_BYTES = 2 * MAX_OUTPUT_BYTES + 1;
 var MAX_TOOL_CALLS = 1e3;
 var DRAIN_MS = 250;
 var POLL_MS = 100;
@@ -37186,7 +37187,9 @@ var RpcProcess = class {
   limits;
   lineChunks = [];
   lineBytes = 0;
-  output = Buffer.alloc(0);
+  /** Twice the size to keep, so that only every RAW_OUTPUT_BYTES of output move the kept part. */
+  output = null;
+  outputBytes = 0;
   nextId = 1;
   pending = /* @__PURE__ */ new Map();
   current = null;
@@ -37218,6 +37221,9 @@ var RpcProcess = class {
       const finish = (error62, code) => {
         if (this.lineBytes > 0) this.keepOutput(Buffer.concat(this.lineChunks));
         resolve({ error: error62, code, output: this.outputText() });
+        this.output = null;
+        this.outputBytes = this.lineBytes = 0;
+        this.lineChunks = [];
       };
       this.child.on("error", (error62) => {
         if (this.pid === void 0) finish(error62, null);
@@ -37488,12 +37494,20 @@ var RpcProcess = class {
     this.send({ type: "extension_ui_response", id, cancelled: true });
   }
   keepOutput(chunk) {
-    this.output = Buffer.concat([this.output, chunk]);
-    if (this.output.length > 2 * MAX_OUTPUT_BYTES) this.output = Buffer.from(this.output.subarray(-2 * MAX_OUTPUT_BYTES - 1));
+    this.output ??= Buffer.allocUnsafe(2 * RAW_OUTPUT_BYTES);
+    const end = chunk.subarray(-RAW_OUTPUT_BYTES);
+    if (this.outputBytes + end.length > this.output.length) {
+      this.output.copyWithin(0, this.outputBytes - RAW_OUTPUT_BYTES, this.outputBytes);
+      this.outputBytes = RAW_OUTPUT_BYTES;
+    }
+    end.copy(this.output, this.outputBytes);
+    this.outputBytes += end.length;
   }
   outputText() {
-    const text = Buffer.from(redactSecrets(this.output.toString("utf8")));
-    const rawWasCut = this.output.length > 2 * MAX_OUTPUT_BYTES;
+    if (!this.output) return "";
+    const raw = this.output.subarray(0, this.outputBytes).subarray(-RAW_OUTPUT_BYTES);
+    const text = Buffer.from(redactSecrets(raw.toString("utf8")));
+    const rawWasCut = raw.length === RAW_OUTPUT_BYTES;
     const from = Math.max(text.length - MAX_OUTPUT_BYTES, rawWasCut ? MAX_OUTPUT_BYTES : 0);
     return (from > 0 ? text.subarray(from).toString("utf8").replace(/^\S*/, "") : text.toString("utf8")).trim();
   }

@@ -119,6 +119,8 @@ export function start(cmd: string[], args: string[], cwd: string, limits: Partia
 const MAX_RECORD_BYTES = 64 * 1024 * 1024;
 const MAX_REPLY_BYTES = 4 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 64 * 1024;
+/** Raw output to keep. One byte more than twice the limit shows that something was cut. */
+const RAW_OUTPUT_BYTES = 2 * MAX_OUTPUT_BYTES + 1;
 const MAX_TOOL_CALLS = 1000;
 /** Time to read what is left in the pipes after pi exited. */
 const DRAIN_MS = 250;
@@ -326,7 +328,9 @@ class RpcProcess implements PiProcess {
   private readonly limits: Limits;
   private lineChunks: Buffer[] = [];
   private lineBytes = 0;
-  private output: Buffer = Buffer.alloc(0);
+  /** Twice the size to keep, so that only every RAW_OUTPUT_BYTES of output move the kept part. */
+  private output: Buffer | null = null;
+  private outputBytes = 0;
   private nextId = 1;
   private readonly pending = new Map<string, Pending>();
   private current: Turn | null = null;
@@ -359,6 +363,10 @@ class RpcProcess implements PiProcess {
       const finish = (error: NodeJS.ErrnoException | null, code: number | null) => {
         if (this.lineBytes > 0) this.keepOutput(Buffer.concat(this.lineChunks));
         resolve({ error, code, output: this.outputText() });
+        // A session keeps its ended process, so the buffers must go. A second finish changes nothing.
+        this.output = null;
+        this.outputBytes = this.lineBytes = 0;
+        this.lineChunks = [];
       };
       this.child.on("error", (error) => {
         // A failed kill raises this event too, but pi still runs then.
@@ -672,16 +680,23 @@ class RpcProcess implements PiProcess {
   }
 
   private keepOutput(chunk: Buffer): void {
-    this.output = Buffer.concat([this.output, chunk]);
-    // One byte more than twice the limit shows that something was cut. The copy frees the rest of a large line.
-    if (this.output.length > 2 * MAX_OUTPUT_BYTES) this.output = Buffer.from(this.output.subarray(-2 * MAX_OUTPUT_BYTES - 1));
+    this.output ??= Buffer.allocUnsafe(2 * RAW_OUTPUT_BYTES);
+    const end = chunk.subarray(-RAW_OUTPUT_BYTES);
+    if (this.outputBytes + end.length > this.output.length) {
+      this.output.copyWithin(0, this.outputBytes - RAW_OUTPUT_BYTES, this.outputBytes);
+      this.outputBytes = RAW_OUTPUT_BYTES;
+    }
+    end.copy(this.output, this.outputBytes);
+    this.outputBytes += end.length;
   }
 
   private outputText(): string {
-    const text = Buffer.from(redactSecrets(this.output.toString("utf8")));
+    if (!this.output) return "";
+    const raw = this.output.subarray(0, this.outputBytes).subarray(-RAW_OUTPUT_BYTES);
+    const text = Buffer.from(redactSecrets(raw.toString("utf8")));
     // The rest of a key at the start of cut output escapes the redaction. Drop it with the first half, not by
     // the length of the text: redacted keys can make that so short that the start would stay.
-    const rawWasCut = this.output.length > 2 * MAX_OUTPUT_BYTES;
+    const rawWasCut = raw.length === RAW_OUTPUT_BYTES;
     const from = Math.max(text.length - MAX_OUTPUT_BYTES, rawWasCut ? MAX_OUTPUT_BYTES : 0);
     // Drop the word at the cut, which can start inside a character.
     return (from > 0 ? text.subarray(from).toString("utf8").replace(/^\S*/, "") : text.toString("utf8")).trim();

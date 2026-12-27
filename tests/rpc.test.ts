@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { alive, fakePiCmd, sleep, withTmpDir } from "./mcp-helper.js";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
+import { alive, fakePiCmd, sleep, until, withTmpDir } from "./mcp-helper.js";
 import type { Failure } from "../src/routing.js";
 import { start, type Limits, type PiProcess, type ProgressInfo, type State, type TurnResult } from "../src/rpc.js";
 
@@ -511,4 +513,45 @@ describe("cancel", { concurrency: true }, () => {
       assert.equal(result.aborted, true);
       assert.deepEqual(commands().map((c) => c.type), ["get_state"]);
     }));
+});
+
+// Without concurrency: the tests count every Buffer.concat and all buffer memory of this process.
+describe("stray output", () => {
+  it("copies each stray line a bounded number of times", async (t) => {
+    // This count ends shortly after a move of the kept part, so a wrong move shows in the result.
+    const lines = 23_000;
+    const printed = Array.from({ length: lines }, (_, i) => `stray line number ${i}\n`).join("");
+    const concat = Buffer.concat;
+    let copied = 0;
+    const mock = t.mock.method(Buffer, "concat", (...args: Parameters<typeof concat>) => {
+      const result = concat(...args);
+      copied += result.length;
+      return result;
+    });
+    const script = `process.stdout.write(Array.from({ length: ${lines} }, (_, i) => "stray line number " + i + "\\n").join(""))`;
+    const { output } = await start([process.execPath, "-e", script], [], "/").exited;
+    assert.ok(mock.mock.callCount() >= lines, `${mock.mock.callCount()} calls`);
+    assert.ok(copied < 2 * printed.length, `copied ${copied} bytes`);
+    assert.ok(output.length > 65_000, String(output.length));
+    assert.ok(printed.trimEnd().endsWith(output), output.slice(0, 100));
+  });
+
+  it("keeps the end of a line that is larger than the kept output", async () => {
+    const script = 'console.log("x".repeat(300000) + " end")';
+    assert.equal((await start([process.execPath, "-e", script], [], "/").exited).output, "end");
+  });
+
+  it("holds no buffer for a process without output or one that has ended", async () => {
+    setFlagsFromString("--expose-gc");
+    const gc = runInNewContext("gc") as () => void;
+    gc();
+    const before = process.memoryUsage().arrayBuffers;
+    const isSmall = () => process.memoryUsage().arrayBuffers - before < 5_000_000;
+    const all = Array.from({ length: 100 }, () => start(["echo", "stray"], [], "/"));
+    assert.ok(isSmall(), "a process holds a buffer before its first output");
+    for (const { exited } of all) assert.equal((await exited).output, "stray");
+    // V8 can free the memory shortly after gc() returns.
+    await until(`the release of the buffers of ${all.length} processes`, () => (gc(), isSmall()));
+    assert.equal(all.length, 100);
+  });
 });
