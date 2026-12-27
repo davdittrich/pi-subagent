@@ -250,6 +250,15 @@ process that resolves to no model, level or skill sends no setup command. After
 a setup command that changed the model or level, the server reads `get_state`
 again, because pi can lower the level when the model changes.
 
+An extension can also change the model or the level in a turn. The result names
+those that pi has when the turn ends. So the server keeps the whole state that
+it reads after a handled prompt. After a normal run it reads `get_state` again
+only if an assistant message names another model than the known one, or if pi
+sent `thinking_level_changed`. The model behind a virtual model is always another
+one, so such a session reads it after each turn. pi sends no event when only the
+model changes. If an extension does that after the last message of a run, the
+next turn shows it.
+
 The rule in step 7 keeps unclear states out of the pool. It costs one restart of
 about 0.2 s after a rare failure.
 
@@ -754,7 +763,7 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
    TurnResult
      end              settled | rejected | unsettled | exited | too_large
      aborted, handled booleans
-     sessionId        differs from the State if a command moved pi
+     state            State after the turn; another sessionId if a command moved pi
      text             messages that ended with stop, length or toolUse, joined by a
                       blank line
      lastText         last of these messages, for the json_schema check

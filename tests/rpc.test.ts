@@ -268,7 +268,7 @@ describe("turn", { concurrency: true }, () => {
         end: "settled",
         aborted: false,
         handled: false,
-        sessionId: state.sessionId,
+        state,
         text: "fake reply",
         lastText: "fake reply",
         partial: "",
@@ -364,8 +364,8 @@ describe("turn", { concurrency: true }, () => {
       const { sessionId } = await setUp(pi);
       const result = await turn(pi, "[[fake:moved]]");
       assert.equal(result.end, "settled");
-      assert.match(result.sessionId, /./);
-      assert.notEqual(result.sessionId, sessionId);
+      assert.match(result.state.sessionId, /./);
+      assert.notEqual(result.state.sessionId, sessionId);
     }));
 
   it("reports a rejected prompt", async () => {

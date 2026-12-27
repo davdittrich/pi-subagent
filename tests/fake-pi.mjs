@@ -122,13 +122,14 @@ const usage = () => ({
   totalTokens: 15,
   cost: { input: 0.25, output: 0.5, cacheRead: 0, cacheWrite: 0, total: 0.75 },
 });
+const author = () => ({ role: "assistant", provider: model.provider, model: model.id });
 const startMessage = () => send({ type: "message_start", message: { role: "assistant", content: [], stopReason: "pending" } });
 const delta = (text) =>
   send({ type: "message_update", usage: usage(), assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: text } });
 const endMessage = (text, stopReason, extra = {}) =>
   send({
     type: "message_end",
-    message: { role: "assistant", content: text ? [{ type: "text", text }] : [], stopReason, usage: usage(), ...extra },
+    message: { ...author(), content: text ? [{ type: "text", text }] : [], stopReason, usage: usage(), ...extra },
   });
 
 async function message(text, stopReason = "stop", extra = {}) {
@@ -190,7 +191,7 @@ const RUNS = {
     const text = "é😀 ok";
     await startMessage();
     await sendSplit({ type: "message_update", assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: text } });
-    await sendSplit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text }], stopReason: "stop", usage: usage() } });
+    await sendSplit({ type: "message_end", message: { ...author(), content: [{ type: "text", text }], stopReason: "stop", usage: usage() } });
   },
   bad_line: async () => {
     await write('this is not JSON\nnull\n{"type":"message_end"}\n\n');

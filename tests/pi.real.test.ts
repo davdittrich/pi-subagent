@@ -44,6 +44,9 @@ const EXTENSION = `export default function (pi) {
     execute: async () => ({ content: [{ type: "text", text: "done" }], details: undefined, terminate: true }) });
   pi.registerCommand("indep", { description: "starts a run", handler: async () => { pi.sendUserMessage("from the command"); } });
   pi.registerCommand("fresh", { description: "new session", handler: async (_args, ctx) => { await ctx.newSession(); } });
+  const swap = async (ctx) => { await pi.setModel(ctx.modelRegistry.find("mock", "think-model")); pi.setThinkingLevel("high"); };
+  pi.registerCommand("swap", { description: "changes the model", handler: async (_args, ctx) => swap(ctx) });
+  pi.on("tool_execution_end", async (event, ctx) => { if (event.toolName === "read") await swap(ctx); });
 }
 `;
 
@@ -721,6 +724,30 @@ describe("pi_run against the real pi", { skip, concurrency: 4 }, () => {
         assert.equal(w.mock.requests.length, 1);
       }),
     ));
+
+  for (const [what, prompt] of [
+    ["a command", "/swap"],
+    ["an event handler", "[[mock:read]]"],
+  ] as const) {
+    it(`reports the model and the level that ${what} of an extension sets, also in the next call`, TEST, () =>
+      inWorld({}, (w) =>
+        connect(w, async (client) => {
+          w.agentFile("extensions/probe.ts", EXTENSION);
+          const { session_id, model } = await ok(client, w, { prompt: "one" });
+          assert.equal(model, "mock/mock-model");
+          for (const next of [prompt, "three"]) {
+            const result = await ok(client, w, { prompt: next, session_id });
+            assert.equal(result.model, "mock/think-model", next);
+            assert.equal(result.thought_level, "high", next);
+          }
+          assert.equal(w.mock.requests.at(-1)!.body.model, "think-model");
+          // The rollback of a refused call returns to them too.
+          await fails(client, w, { prompt: "four", session_id, model: "mock/think-b", thought_level: "xhigh" }, "invalid_request");
+          const last = await ok(client, w, { prompt: "five", session_id });
+          assert.deepEqual([last.model, last.thought_level], ["mock/think-model", "high"]);
+        }),
+      ));
+  }
 
   // Loop
 

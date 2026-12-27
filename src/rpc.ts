@@ -53,8 +53,8 @@ export interface TurnResult {
   aborted: boolean;
   /** pi consumed the prompt without a run, for example as an extension command. */
   handled: boolean;
-  /** Differs from State.sessionId if a command moved pi to another session. */
-  sessionId: string;
+  /** What pi has after the turn, which can have changed it. Another sessionId: a command moved pi. */
+  state: State;
   /** Messages that ended with stop, length or toolUse, joined by a blank line. */
   text: string;
   /** The last of these messages. */
@@ -169,7 +169,7 @@ class Turn {
   private errorMessage = "";
 
   constructor(
-    sessionId: string,
+    state: State,
     private readonly onProgress?: (info: ProgressInfo) => void,
   ) {
     this.failed = new Promise((_, reject) => {
@@ -181,7 +181,7 @@ class Turn {
       end: "settled",
       aborted: false,
       handled: false,
-      sessionId,
+      state,
       text: "",
       lastText: "",
       partial: "",
@@ -336,6 +336,8 @@ class RpcProcess implements PiProcess {
   private started = false;
   private state: State | null = null;
   private model: ModelRef | null = null;
+  /** pi showed that its model or level is no longer the one in `state`. */
+  private stale = false;
   /** False if pi has no model or replaced the one that the session chose. */
   private modelUsable = false;
   private stopping: Promise<void> | null = null;
@@ -393,7 +395,7 @@ class RpcProcess implements PiProcess {
   ): Promise<TurnResult> {
     if (!this.state) throw new Error(NO_SETUP);
     const { signal } = opts;
-    const turn = new Turn(this.state.sessionId, opts.onProgress);
+    const turn = new Turn(this.state, opts.onProgress);
     const { result } = turn;
     let onAbort = () => {};
     const aborted = new Promise<void>((resolve) => {
@@ -415,6 +417,7 @@ class RpcProcess implements PiProcess {
       signal.removeEventListener("abort", onAbort);
       this.current = null;
     }
+    result.state = this.state;
     result.aborted = signal.aborted;
     result.dialogs = this.dialogs;
     this.dialogs = [];
@@ -486,7 +489,11 @@ class RpcProcess implements PiProcess {
   }
 
   private async readState(): Promise<State> {
-    const s = await this.command("get_state");
+    return this.toState(await this.command("get_state"));
+  }
+
+  private toState(s: PiRecord): State {
+    this.stale = false;
     const model = s.model as ModelRef | undefined;
     this.model = model && model.provider !== "unknown" ? { provider: model.provider, id: model.id } : null;
     return {
@@ -541,13 +548,17 @@ class RpcProcess implements PiProcess {
     // Listen first: events can arrive before the response to the prompt.
     let settled = turn.nextSettled(true);
     const { disposition } = await this.command("prompt", { message: prompt }, null);
-    if (disposition !== "handled") return settled;
+    if (disposition !== "handled") {
+      await settled;
+      if (this.stale) this.state = await this.readState();
+      return;
+    }
     turn.result.handled = true;
     // An extension command can have started a run or a compaction of its own.
     for (;;) {
       settled = turn.nextSettled();
       const s = await this.command("get_state");
-      turn.result.sessionId = s.sessionId as string;
+      this.state = this.toState(s);
       if (s.isStreaming) await settled;
       // Not each kind of compaction reports its end.
       else if (s.isCompacting) await sleep(POLL_MS);
@@ -568,7 +579,7 @@ class RpcProcess implements PiProcess {
       if ([...this.pending.values()].some(({ type }) => type === "prompt")) {
         throw new Failed({ kind: "unsettled", text: "A command of an extension still ran after the cancel." });
       }
-      if (turn.result.handled) turn.result.sessionId = (await this.command("get_state")).sessionId as string;
+      if (turn.result.handled || this.stale) this.state = await this.readState();
     };
     try {
       await Promise.race([settle(), turn.failed]);
@@ -629,7 +640,7 @@ class RpcProcess implements PiProcess {
 
   private readRecord(record: PiRecord): void {
     if (record.type === "extension_ui_request") return this.refuseDialog(record);
-    if (record.type !== "response") return this.current?.read(record);
+    if (record.type !== "response") return this.readEvent(record);
     const request = this.pending.get(record.id as string);
     if (!request) return;
     this.pending.delete(record.id as string);
@@ -637,6 +648,16 @@ class RpcProcess implements PiProcess {
     if (record.success) return request.resolve((record.data ?? {}) as PiRecord);
     const kind = request.type === "prompt" ? "rejected" : "command";
     request.reject(new Failed({ kind, text: `pi refused ${request.type}: ${String(record.error)}` }));
+  }
+
+  private readEvent(event: PiRecord): void {
+    if (event.type === "thinking_level_changed") this.stale = true;
+    // pi sends no event for a new model, but each reply names the model that wrote it.
+    const message = event.type === "message_end" ? (event.message as PiRecord | undefined) : undefined;
+    if (message?.role === "assistant" && (message.provider !== this.model?.provider || message.model !== this.model?.id)) {
+      this.stale = true;
+    }
+    this.current?.read(event);
   }
 
   private refuseDialog({ id, method, title }: PiRecord): void {
