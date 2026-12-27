@@ -218,6 +218,9 @@ read-write.
    `digest` and `json_schema`. The two hints are added only in the first turn of
    a session, the contracts in every turn that asks for them. The search hint
    asks the model to use a web tool if it has one, and to say so if it has none.
+   In the first turn, a pi command such as `/name` thus gets the hints as
+   extra text, and one without arguments does not run but goes to the model as
+   text (tested). A caller sends a command in a follow-up call.
 5. **Read events** until `agent_settled`. For a prompt that pi started, count
    this event only after an `agent_start` in the same turn. pi is idle before it
    sends `agent_settled`, so the event of an earlier run can arrive after the
