@@ -32,8 +32,9 @@ async function withFake<T>(
     const commands = () =>
       fs
         .readFileSync(logFile, "utf8")
-        .trim()
         .split("\n")
+        // The fake can be in the middle of the last line.
+        .slice(0, -1)
         .map((line) => (JSON.parse(line) as { command?: Record<string, unknown> }).command)
         .filter((command) => command !== undefined);
     try {
@@ -101,6 +102,16 @@ const USAGE_TWICE = {
   totalTokens: 30,
   cost: { input: 0.5, output: 1, cacheRead: 0, cacheWrite: 0, total: 1.5 },
 };
+
+describe("withFake", () => {
+  it("reads the log of the fake while the fake writes its last line", () =>
+    withFake({}, async ({ pi, dir, commands }) => {
+      await setUp(pi);
+      const before = commands();
+      fs.appendFileSync(path.join(dir, "log"), '{"command":{"ty');
+      assert.deepEqual(commands(), before);
+    }));
+});
 
 describe("start and exit", { concurrency: true }, () => {
   it("gives pi the loop guard and no variable of the plugin that started the server", async () => {
