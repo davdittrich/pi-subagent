@@ -521,7 +521,10 @@ of the clients are:
 
 The server sends progress messages during a turn, as the siblings do:
 `Receiving response (<n> bytes)` for text and `<tool name> (<status>)` for
-tools. A caller should set `timeout_ms` at least 10 s below its client's limit,
+tools. pi also reports each piece of thinking and of a tool call's arguments.
+These give `Thinking (<n> bytes)` and `Writing a tool call (<n> bytes)`, so that
+a long silent phase does not look like a hang. Their text is neither kept nor
+sent. A caller should set `timeout_ms` at least 10 s below its client's limit,
 because only then does it receive the partial reply. The cancel sequence can
 take 8.75 s.
 

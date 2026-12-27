@@ -38337,6 +38337,7 @@ function toFailure(err) {
   if (err instanceof Failed) return err.failure;
   return { kind: "command", text: `Could not use an answer of pi: ${err instanceof Error ? err.message : String(err)}` };
 }
+var SILENT_DELTAS = { thinking_delta: "Thinking", toolcall_delta: "Writing a tool call" };
 var contentText = (content) => content.map((part) => part.type === "text" ? part.text : "").join("");
 function addUsage(sum, usage) {
   for (const [key, value] of Object.entries(usage)) {
@@ -38380,6 +38381,7 @@ var Turn = class {
   runningTools = /* @__PURE__ */ new Map();
   textBytes = 0;
   partialBytes = 0;
+  silentBytes = 0;
   errorMessage = "";
   /** With `ownRun`, only a run that starts from now on counts. */
   nextSettled(ownRun = false) {
@@ -38426,8 +38428,14 @@ var Turn = class {
     }
   }
   readUpdate(update) {
-    if (update.type !== "text_delta") return;
+    const silent = SILENT_DELTAS[update.type];
+    if (!silent && update.type !== "text_delta") return;
     const bytes = Buffer.byteLength(update.delta);
+    if (silent) {
+      this.silentBytes += bytes;
+      this.onProgress?.({ message: `${silent} (${this.silentBytes} bytes)`, isToolTransition: false });
+      return;
+    }
     if (this.failIfTooLarge(this.partialBytes + bytes)) return;
     this.result.partial += update.delta;
     this.partialBytes += bytes;

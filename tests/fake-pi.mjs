@@ -18,6 +18,7 @@
 //   length, error, aborted, deferred   one message "fake reply" with this stopReason
 //   odd             the same with an unknown stopReason, "mystery"
 //   tool_use        "calling a tool", one tool call that succeeds, and no message after it
+//   think           thinks, writes a tool call and runs it, then the reply
 //   none            a run without a message
 //   empty           a reply without text
 //   handled         no run
@@ -141,6 +142,7 @@ const author = () => ({ role: "assistant", provider: model.provider, model: mode
 const startMessage = () => send({ type: "message_start", message: { role: "assistant", content: [], stopReason: "pending" } });
 const delta = (text) =>
   send({ type: "message_update", usage: usage(), assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: text } });
+const silentDelta = (type, delta) => send({ type: "message_update", usage: usage(), assistantMessageEvent: { type, contentIndex: 0, delta } });
 const endMessage = (text, stopReason, extra = {}) =>
   send({
     type: "message_end",
@@ -191,6 +193,14 @@ const RUNS = {
   tool_use: async () => {
     await message("calling a tool", "toolUse");
     await tool("t1", { command: "true" }, "done", false);
+  },
+  think: async () => {
+    await startMessage();
+    for (const part of ["hm, ", "é"]) await silentDelta("thinking_delta", part);
+    await silentDelta("toolcall_delta", '{"command"');
+    await endMessage("", "toolUse");
+    await tool("t1", { command: "true" }, "done", false);
+    await message("fake reply");
   },
   none: async () => {},
   empty: () => message(""),

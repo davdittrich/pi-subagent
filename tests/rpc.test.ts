@@ -326,6 +326,22 @@ describe("turn", { concurrency: true }, () => {
       assert.equal((await turn(pi, "again")).text, "fake reply");
     }));
 
+  it("reports progress while the model thinks and writes a tool call", () =>
+    withFake({}, async ({ pi }) => {
+      await setUp(pi);
+      const progress: string[] = [];
+      const result = await turn(pi, "[[fake:think]]", { onProgress: (p) => progress.push(p.message) });
+      assert.deepEqual(progress, [
+        "Thinking (4 bytes)",
+        "Thinking (6 bytes)",
+        "Writing a tool call (16 bytes)",
+        "bash (running)",
+        "bash (completed)",
+        "Receiving response (10 bytes)",
+      ]);
+      assert.equal(result.text, "fake reply");
+    }));
+
   for (const [name, stopReason, failure] of [
     ["length", "length", null],
     ["empty", "stop", null],

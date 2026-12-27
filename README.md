@@ -247,8 +247,9 @@ the client stops the call before the server returns the partial reply. The cance
 sequence can take 8.75 seconds.
 
 During a turn, the server sends progress messages to the client:
-`Receiving response (<n> bytes)` for text, and `<tool name> (<status>)` for a
-tool.
+`Receiving response (<n> bytes)` for text, `<tool name> (<status>)` for a tool,
+and `Thinking (<n> bytes)` or `Writing a tool call (<n> bytes)` while the model
+does that. The thinking text itself is not sent.
 
 pi has its own limit too. pi ends a request when the model server sends nothing
 for 5 minutes (`httpIdleTimeoutMs`, default 300000). That limit is pi's, not the

@@ -147,6 +147,9 @@ function toFailure(err: unknown): Failure {
   return { kind: "command", text: `Could not use an answer of pi: ${err instanceof Error ? err.message : String(err)}` };
 }
 
+/** What pi sends while the reply does not grow, and how the progress names it. */
+const SILENT_DELTAS: Record<string, string> = { thinking_delta: "Thinking", toolcall_delta: "Writing a tool call" };
+
 const contentText = (content: unknown): string =>
   (content as Array<{ type: string; text?: string }>).map((part) => (part.type === "text" ? part.text : "")).join("");
 
@@ -169,6 +172,7 @@ class Turn {
   private readonly runningTools = new Map<string, ToolCall>();
   private textBytes = 0;
   private partialBytes = 0;
+  private silentBytes = 0;
   private errorMessage = "";
 
   constructor(
@@ -247,8 +251,14 @@ class Turn {
   }
 
   private readUpdate(update: { type: string; delta: string }): void {
-    if (update.type !== "text_delta") return;
+    const silent = SILENT_DELTAS[update.type];
+    if (!silent && update.type !== "text_delta") return;
     const bytes = Buffer.byteLength(update.delta);
+    if (silent) {
+      this.silentBytes += bytes;
+      this.onProgress?.({ message: `${silent} (${this.silentBytes} bytes)`, isToolTransition: false });
+      return;
+    }
     if (this.failIfTooLarge(this.partialBytes + bytes)) return;
     this.result.partial += update.delta;
     this.partialBytes += bytes;
