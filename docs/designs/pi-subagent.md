@@ -526,7 +526,7 @@ default.
 | `idle_processes` | `1` | Idle pi processes to keep per MCP server; an integer from 0 |
 | `idle_ms` | `600000` | Time until an idle process stops; an integer from 1 to 2147483647 |
 | `review_skill` | none | Skill for `review` calls that name none. A name that pi cannot load gives `invalid_request`. |
-| `log_file` | none | JSON-lines log of starts, stops, durations and error codes; never prompts |
+| `log_file` | none | JSON-lines log of starts, stops, durations and error codes; never prompts. If it cannot be written, the server says so once on stderr. |
 
 ### Client entries
 

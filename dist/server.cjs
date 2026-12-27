@@ -39230,6 +39230,7 @@ function redactAll(value, env = { ...process.env }, names = false) {
     ])
   );
 }
+var logFailed = false;
 function log(event, fields = {}) {
   const file2 = readSetting("LOG_FILE");
   if (!file2) return;
@@ -39244,7 +39245,10 @@ function log(event, fields = {}) {
   try {
     import_node_fs.default.appendFileSync(file2, `${JSON.stringify(redactAll(line))}
 `);
-  } catch {
+  } catch (err) {
+    if (!logFailed) process.stderr.write(`[pi-subagent] log_file: ${redactSecrets(err.message)}
+`);
+    logFailed = true;
   }
 }
 
@@ -39389,6 +39393,8 @@ process.stdin.on("end", () => void shutdownAndExit());
 process.stdin.on("close", () => void shutdownAndExit());
 process.stdin.on("error", () => void shutdownAndExit());
 process.stdout.on("error", () => void shutdownAndExit());
+process.stderr.on("error", () => {
+});
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => void shutdownAndExit());
 async function main() {
   const transport = new StdioServerTransport();

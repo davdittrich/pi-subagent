@@ -129,6 +129,8 @@ process.stdin.on("end", () => void shutdownAndExit());
 process.stdin.on("close", () => void shutdownAndExit());
 process.stdin.on("error", () => void shutdownAndExit());
 process.stdout.on("error", () => void shutdownAndExit());
+// A client that closes stderr must not end the server.
+process.stderr.on("error", () => {});
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => void shutdownAndExit());
 
 async function main(): Promise<void> {

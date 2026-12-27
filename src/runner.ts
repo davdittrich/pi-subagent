@@ -422,6 +422,7 @@ function redactAll(value: unknown, env = { ...process.env }, names = false): unk
   );
 }
 
+let logFailed = false;
 function log(event: LogEvent, fields: LogFields = {}): void {
   const file = readSetting("LOG_FILE");
   if (!file) return;
@@ -435,7 +436,9 @@ function log(event: LogEvent, fields: LogFields = {}): void {
   };
   try {
     fs.appendFileSync(file, `${JSON.stringify(redactAll(line))}\n`);
-  } catch {
+  } catch (err) {
     // A log that cannot be written must not end the call.
+    if (!logFailed) process.stderr.write(`[pi-subagent] log_file: ${redactSecrets((err as Error).message)}\n`);
+    logFailed = true;
   }
 }

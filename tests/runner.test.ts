@@ -433,6 +433,20 @@ describe("idle pool", { concurrency: 4 }, () => {
       assert.equal(stderr().match(/idle_ms: "0" is not an integer/g)?.length, 1, stderr());
     }));
 
+  it("warns once on stderr about a log file that it cannot write", TEST, () =>
+    withServer({ PI_SUBAGENT_LOG_FILE: "/dev/null/server.log" }, async ({ ok, stderr }) => {
+      const { session_id } = await ok({});
+      await ok({ session_id });
+      assert.equal(stderr().match(/log_file: ENOTDIR/g)?.length, 1, stderr());
+    }));
+
+  it("answers a client that closed stderr", TEST, () =>
+    withMcpClient({ PI_SUBAGENT_LOG_FILE: "/dev/null/server.log" }, async (client, transport) => {
+      // transport.stderr is only a copy of the pipe.
+      (transport as unknown as { _process: ChildProcess })._process.stderr!.destroy();
+      await ok(client, { prompt: "hi" });
+    }));
+
   it("drops an idle process that ends by itself and restarts the session", TEST, () =>
     withServer({}, async ({ ok, starts, log }) => {
       const { session_id } = await ok({});
