@@ -218,13 +218,18 @@ read-write.
    `digest` and `json_schema`. The two hints are added only in the first turn of
    a session, the contracts in every turn that asks for them. The search hint
    asks the model to use a web tool if it has one, and to say so if it has none.
-5. **Read events** until `agent_settled`. pi can answer that it `handled` the
-   prompt, for example an extension command. Such a command can start its own
-   run (tested). If `get_state` then reports `isStreaming`, keep reading. If
-   not, the turn has settled. An extension command can also move pi to another
-   session without any sign (tested with `ctx.newSession`). After a handled
-   prompt has settled, compare the `sessionId` once more. `isCompacting` counts
-   as streaming.
+   In the first turn, a pi command such as `/name` thus gets the hints as
+   extra text, and one without arguments does not run but goes to the model as
+   text (tested). A caller sends a command in a follow-up call.
+5. **Read events** until `agent_settled`. For a prompt that pi started, count
+   this event only after an `agent_start` in the same turn. pi is idle before it
+   sends `agent_settled`, so the event of an earlier run can arrive after the
+   next prompt (tested). pi can answer that it `handled` the prompt, for example
+   an extension command. Such a command can start its own run (tested). If
+   `get_state` then reports `isStreaming`, keep reading. If not, the turn has
+   settled. An extension command can also move pi to another session without any
+   sign (tested with `ctx.newSession`). After a handled prompt has settled,
+   compare the `sessionId` once more. `isCompacting` counts as streaming.
 6. **Judge** the turn by the table in "Results", because pi reports model errors
    as ordinary messages.
 7. **Finish.** If the turn settled, record the size and modification time of the
