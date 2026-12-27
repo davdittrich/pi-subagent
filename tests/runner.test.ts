@@ -116,8 +116,8 @@ describe("contract", { concurrency: 4 }, () => {
       assert.equal(result.tool_calls_count, 1001);
       assert.equal(result.tool_calls.length, 1000);
       assert.equal(result.tool_errors, undefined);
-      assert.match(result.warnings[0], /only the first 1000 tool calls/);
-      assert.match(result.warnings[1], /^A tool ended the run/);
+      assert.match(result.warnings[0]!, /only the first 1000 tool calls/);
+      assert.match(result.warnings[1]!, /^A tool ended the run/);
     }));
 
   it("adds the hints in the first turn only, and the contracts in each turn that asks", TEST, () =>
@@ -204,7 +204,7 @@ describe("results", { concurrency: 4 }, () => {
         const result = await ok({ prompt: `[[fake:${marker}]]` });
         assert.equal(result.stop_reason, stopReason);
         assert.equal(result.warnings.length, 1, JSON.stringify(result.warnings));
-        assert.match(result.warnings[0], warning);
+        assert.match(result.warnings[0]!, warning);
       }));
   }
 
@@ -781,8 +781,8 @@ describe("secrets", { concurrency: 4 }, () => {
   it("keeps a key out of warnings, the partial text and structured_output", TEST, () =>
     withServer({ A_TOKEN: "Fake question?", b_secret: "partial text", C_KEY: "dialog-1", D_PASSWORD: "cancelled" }, async (w) => {
       const result = await w.ok({ prompt: "[[fake:dialog]]", json_schema: { type: "object" } });
-      assert.match(result.warnings[0], /\[redacted\]/);
-      assert.doesNotMatch(result.warnings[0], /Fake question/);
+      assert.match(result.warnings[0]!, /\[redacted\]/);
+      assert.doesNotMatch(result.warnings[0]!, /Fake question/);
       assert.deepEqual(result.structured_output, { type: "extension_ui_response", id: "[redacted]", "[redacted]": true });
       const error = await w.fails({ prompt: "[[fake:hang]]", timeout_ms: 1000 }, "timeout");
       assert.equal(error.partial_response, "[redacted]");
