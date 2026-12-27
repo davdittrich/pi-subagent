@@ -402,6 +402,10 @@ export interface LiveModel {
 
 export const displayModel = (m: { provider: string; id: string }): string => `${m.provider}/${m.id}`;
 
+/** The command /pi-models reads this text. */
+export const liveModelList = (live: readonly LiveModel[]): string =>
+  `Live models: ${live.map(displayModel).join(", ") || "none"}.`;
+
 // Order: exact provider/id, exact plain ID, exact name, unique case-insensitive part of a plain ID or name.
 // The message of a failure lists the live models.
 export function resolveModel(
@@ -410,7 +414,7 @@ export function resolveModel(
 ): { ok: true; provider: string; id: string } | { ok: false; message: string } {
   const notFound = (problem: string) => ({
     ok: false as const,
-    message: `${problem} Live models: ${live.map(displayModel).join(", ") || "none"}.`,
+    message: `${problem} ${liveModelList(live)}`,
   });
   const needle = requested.toLowerCase();
   const rules: ((m: LiveModel) => boolean)[] = [

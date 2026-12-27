@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import {
   displayModel,
+  liveModelList,
   redactSecrets,
   resolveModel,
   resolveThinking,
@@ -141,8 +142,6 @@ function toFailure(err: unknown): Failure {
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-const listOrNone = (items: string[]): string => (items.length > 0 ? items.join(", ") : "none");
 
 const contentText = (content: unknown): string =>
   (content as Array<{ type: string; text?: string }>).map((part) => (part.type === "text" ? part.text : "")).join("");
@@ -525,11 +524,10 @@ class RpcProcess implements PiProcess {
   }
 
   private async noModel(): Promise<Failure> {
-    const live = listOrNone((await this.liveModels()).map(displayModel));
     const cause = this.model
       ? `The model of this session is not available, and pi would use ${displayModel(this.model)} instead.`
       : "pi has no model selected.";
-    return { kind: "no_model", text: `${cause} Live models: ${live}.` };
+    return { kind: "no_model", text: `${cause} ${liveModelList(await this.liveModels())}` };
   }
 
   private async setModel({ provider, id }: ModelRef): Promise<void> {
@@ -545,7 +543,7 @@ class RpcProcess implements PiProcess {
     if (skills.includes(skill)) return;
     throw new Failed({
       kind: "invalid",
-      text: `SKILL_NOT_FOUND: pi has no skill "${skill}". Available skills: ${listOrNone(skills)}. pi loads project skills only from a trusted project.`,
+      text: `SKILL_NOT_FOUND: pi has no skill "${skill}". Available skills: ${skills.join(", ") || "none"}. pi loads project skills only from a trusted project.`,
     });
   }
 
