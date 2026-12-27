@@ -38371,7 +38371,6 @@ var Turn = class {
   };
   sawStart = false;
   runningTools = /* @__PURE__ */ new Map();
-  texts = [];
   textBytes = 0;
   partialBytes = 0;
   errorMessage = "";
@@ -38441,8 +38440,7 @@ var Turn = class {
     if (!["stop", "length", "toolUse"].includes(stopReason)) return this.setPartial(text, stopReason);
     this.setPartial("", stopReason);
     this.textBytes += Buffer.byteLength(text);
-    if (text) this.texts.push(text);
-    result.text = this.texts.join("\n\n");
+    if (text) result.text += (result.text && "\n\n") + text;
     result.lastText = text;
   }
   setPartial(text, stopReason) {

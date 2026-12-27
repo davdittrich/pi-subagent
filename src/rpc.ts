@@ -167,7 +167,6 @@ class Turn {
   private onSettled: () => void = () => {};
   private sawStart = false;
   private readonly runningTools = new Map<string, ToolCall>();
-  private readonly texts: string[] = [];
   private textBytes = 0;
   private partialBytes = 0;
   private errorMessage = "";
@@ -270,8 +269,7 @@ class Turn {
     if (!["stop", "length", "toolUse"].includes(stopReason)) return this.setPartial(text, stopReason);
     this.setPartial("", stopReason);
     this.textBytes += Buffer.byteLength(text);
-    if (text) this.texts.push(text);
-    result.text = this.texts.join("\n\n");
+    if (text) result.text += (result.text && "\n\n") + text;
     result.lastText = text;
   }
 
