@@ -1104,9 +1104,9 @@ A smaller schema counts only while it still states the safety limits named under
    `mcp__plugin_pi-subagent_pi-subagent__pi_run` only,
    `--output-format stream-json` and `--verbose`. Ask Claude to have `pi_run`
    read the file in a read-only session. Do not tell Claude the value.
-4. Pass only if all these are true: the raw `pi_run` result has the value;
-   Claude's own call does not contain it; the result names a pi model; and pi's
-   session file for the returned `session_id` exists.
+4. Pass only if all these are true: `claude` exits with 0; the raw `pi_run`
+   result has the value; Claude's own call does not contain it; the result names
+   a pi model; and pi's session file for the returned `session_id` exists.
 5. Stop `llama-server` by its process ID, and delete the temporary files.
 
 The script exits with 0 for pass, 1 for fail and 77 for skipped. It prints

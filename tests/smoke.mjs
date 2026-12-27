@@ -44,7 +44,7 @@ function start(cmd, args, options, killSignal = "SIGTERM") {
       resolve({ code, error, stdout, stderr });
     };
     child.on("error", (error) => end(null, error));
-    child.on("close", (code) => end(code));
+    child.on("close", (code, signal) => end(code ?? signal));
   });
   return { child, done };
 }
@@ -208,5 +208,5 @@ claude.child.stdin.end(
 );
 setTimeout(() => fail("claude did not finish in 10 minutes"), 600_000).unref();
 const run = await claude.done;
-if (run.code !== 0) console.error(`claude exited with ${run.code}: ${run.stderr}${run.stdout.slice(-2000)}`);
+if (run.code !== 0) fail(`claude exited with ${run.code}: ${run.stderr}${run.stdout.slice(-2000)}`);
 judge(run.stdout, token, path.dirname(path.dirname(state.sessionFile)));
