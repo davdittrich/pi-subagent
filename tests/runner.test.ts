@@ -30,8 +30,9 @@ interface World {
 
 type FakeStart = { pid: number; args: string[] };
 type FakeCommand = { pid: number; command: { type: string; message: string } };
+// The writer can be in the middle of the last line.
 const records = <T>(file: string): T[] =>
-  fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as T) : [];
+  fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").slice(0, -1).map((line) => JSON.parse(line) as T) : [];
 
 async function serve(dir: string, env: Record<string, string>, fn: (w: World) => Promise<void>): Promise<void> {
   const fakeLog = path.join(dir, "fake.log");
