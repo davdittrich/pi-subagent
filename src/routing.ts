@@ -515,14 +515,20 @@ export function sessionMode(a: {
   return a.coldLoad ? "read-only" : "read-write";
 }
 
-/** The flags after the pi command. `session` is a session file path or ID. */
-export function piArgs(a: { mode: SessionMode; denyExec: boolean; session?: string }): string[] {
+/**
+ * The flags after the pi command. `session` is a session file path or ID.
+ * `wasLimited`: the session can have run without some tools. pi stores that, so they must be added again.
+ */
+export function piArgs(a: { mode: SessionMode; denyExec: boolean; session?: string; wasLimited?: boolean }): string[] {
   const readOnly = a.mode === "read-only";
   const excluded = ["mcp__*__pi_run"];
   if (readOnly || a.denyExec) excluded.push("bash", "powershell");
   if (readOnly) excluded.push("edit", "write");
+  const added = readOnly || a.denyExec ? ["+read", "+grep", "+find", "+ls"] : [];
+  if (a.wasLimited && !readOnly) added.push("+edit", "+write");
+  if (a.wasLimited && !readOnly && !a.denyExec) added.push("+bash");
   const args = ["--mode", "rpc", "--exclude-tools", excluded.join(",")];
-  if (readOnly || a.denyExec) args.push("--tools", "+read,+grep,+find,+ls");
+  if (added.length > 0) args.push("--tools", added.join(","));
   if (a.session !== undefined) args.push("--session", a.session);
   return args;
 }

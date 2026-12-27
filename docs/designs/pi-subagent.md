@@ -188,6 +188,13 @@ the stored mode. An unknown session runs read-only, and a new session without a
 and is not stored. A follow-up that leaves it out gets the shell back if it is
 read-write.
 
+pi stores the active tools in the session and restores them at the next start
+(tested). A session that ran read-only or with `deny_exec` would thus stay
+without the removed tools. A read-write start of such a session, or of one that
+the server does not know, adds `+edit,+write` to `--tools`, and `+bash` unless
+the call has `deny_exec` (decided by author). This also enables a tool that the
+user's `defaultTools` leaves out. Other sessions keep the user's selection.
+
 ### One call, step by step
 
 1. **Check** the input. Refuse the call if `PI_SUBAGENT_DEPTH` is set, because

@@ -43,6 +43,8 @@ interface Session {
   cwd: string;
   file: string | null;
   mode: SessionMode;
+  /** A call has run, or can have run, with fewer tools than read-write has. */
+  wasLimited: boolean;
   /** State of the session file after the last turn; null if there is no file. */
   stamp: string | null;
   /** The last process of the session. It can be stopping or gone. */
@@ -174,7 +176,15 @@ export class PiRunner {
       }
 
       const { sessionId, sessionFile: file } = state;
-      const session: Session = { id: sessionId, cwd: known?.cwd ?? req.cwdNormalized, file, mode, stamp: null, live };
+      const session: Session = {
+        id: sessionId,
+        cwd: known?.cwd ?? req.cwdNormalized,
+        file,
+        mode,
+        wasLimited: this.wasLimited(call) || mode === "read-only" || req.denyExec,
+        stamp: null,
+        live,
+      };
       call.sessionId = live.sessionId = sessionId;
       this.busy.add(sessionId);
       this.sessions.set(sessionId, session);
@@ -204,6 +214,11 @@ export class PiRunner {
     }
   }
 
+  /** Nothing is known about a session from before this server. */
+  private wasLimited({ req, known }: Call): boolean {
+    return known ? known.wasLimited : req.sessionId !== undefined;
+  }
+
   /** Sets the process of the call, or returns why there is none. */
   private async getProcess(call: Call, mode: SessionMode): Promise<PiRunResult | undefined> {
     const { req, known, signal } = call;
@@ -229,7 +244,7 @@ export class PiRunner {
     }
     // Without the file, pi looks the ID up and reports that the session is unknown.
     const session = known?.file && stampOf(known.file) !== null ? known.file : req.sessionId;
-    const pi = start(call.cmd, piArgs({ mode, denyExec, session }), cwd);
+    const pi = start(call.cmd, piArgs({ mode, denyExec, session, wasLimited: this.wasLimited(call) }), cwd);
     const live: Live = { pi, flags, sessionId: req.sessionId ?? null };
     call.live = live;
     if (known) known.live = live;

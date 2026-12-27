@@ -262,6 +262,7 @@ describe("modes", { concurrency: 4 }, () => {
       await w.ok({ session_id: "old-2", task_type: "code" });
       assert.deepEqual(excluded(w), [READ_ONLY, READ_WRITE]);
       assert.equal(flag(w.starts()[0]!.args, "--session"), "old-1");
+      assert.equal(flag(w.starts()[1]!.args, "--tools"), "+edit,+write,+bash");
     }));
 
   it("does not store the mode of a call whose setup fails", TEST, () =>

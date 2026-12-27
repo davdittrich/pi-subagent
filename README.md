@@ -157,6 +157,10 @@ The rows apply from the top, and the first match wins.
 - `deny_exec: true` removes the built-in shell tools, `bash` and `powershell`,
   for one call. The server does not store it. A follow-up that leaves it out gets
   the shell back if the session is read-write.
+- A read-write call gives a session `bash`, `edit` and `write` back if an earlier
+  call ran without them. It does the same for a session from before a server
+  restart. This also turns on a tool that your pi setting `defaultTools` leaves
+  out.
 - Read-only is not a sandbox. Extension and MCP tools can still write files.
 - Shell commands in a read-write session run without asking. A `code` call can
   edit files outside `cwd`. There is no `allow_exec` setting.
