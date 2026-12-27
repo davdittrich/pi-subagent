@@ -606,6 +606,8 @@ class RpcProcess implements PiProcess {
 
   private command(type: string, fields: PiRecord = {}, ms: number | null = this.limits.commandMs): Promise<PiRecord> {
     if (this.dead) return Promise.reject(new Failed(this.dead));
+    // A pi that shuts down still runs commands, and a setup that was interrupted would change the session.
+    if (this.stopping) return Promise.reject(new Failed({ kind: "exit", text: "pi was stopped." }));
     const id = `r${this.nextId++}`;
     return new Promise((resolve, reject) => {
       const onTimeout = () => {

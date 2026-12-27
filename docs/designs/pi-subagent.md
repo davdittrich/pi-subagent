@@ -161,10 +161,11 @@ the accounting for a shared child have no use here and are left out.
 The server holds two in-memory structures and writes no state of its own:
 
 * **Session record**, per `session_id`: working directory, session file path,
-  mode, busy flag, and the size and modification time of the session file after
-  the last turn. pi stores the model and the thinking level itself and restores
-  them on reload (tested). A record takes about 0.4 KB (measured) and stays until
-  the server ends, because without it a follow-up runs read-only.
+  mode, busy flag, the built-in tools that are removed now, and the size and
+  modification time of the session file after the last turn. pi stores the model
+  and the thinking level itself and restores them on reload (tested). A record
+  takes about 0.4 KB (measured) and stays until the server ends, because without
+  it a follow-up runs read-only.
 * **Live process**, per session: the pi child, its tool flags, its current model
   and thinking level, and the time it became idle. The server drops it when pi
   has ended.
@@ -192,10 +193,14 @@ read-write.
 
 pi stores the active tools in the session and restores them at the next start
 (tested). A session that ran read-only or with `deny_exec` would thus stay
-without the removed tools. A read-write start of such a session, or of one that
-the server does not know, adds `+edit,+write` to `--tools`, and `+bash` unless
-the call has `deny_exec` (decided by author). This also enables a tool that the
-user's `defaultTools` leaves out. Other sessions keep the user's selection.
+without the removed tools. So a later start adds the tools to `--tools` that are
+removed now and that this call allows: `+bash` after `deny_exec`, and also
+`+edit,+write` after read-only (decided by author). They then no longer count as
+removed, unless the turn had no run: pi stores the tools only with one (tested).
+A session that the server does not know counts as read-only before. Known limit:
+a tool that the user's `defaultTools` leaves out can come back after a limit,
+because the server cannot see which tools were on. `powershell` stays removed,
+because pi 1.12.0 offers `+powershell` to the model on Linux too (tested).
 
 ### One call, step by step
 
@@ -304,6 +309,12 @@ the two agree again.
 If a call names a model and then fails on its thinking level, a session without
 a usable earlier model stays on the named model. Later calls then use that
 model, never pi's replacement.
+
+pi stores a model at once with `set_model`, and it lists the thinking levels of
+its current model only. So a call that is interrupted between `set_model` and the
+prompt, about 1 ms in a test, leaves the session on the model that it named. The
+server does not undo this. It sends no command after it has begun to stop pi,
+because pi still runs commands while it shuts down.
 
 A model is also not usable if `get_state` has no `model`, or if its provider is
 `unknown`, which pi reports when it has no model at all (tested).
@@ -719,8 +730,9 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
      checks the directory, because that needs the file system.
    * `parseJsonReply`: also accept a code fence without the word `json`.
      LFM3-1.7B put 3 of 6 plain replies in such a fence (tested).
-   * `piArgs({mode, denyExec, session})`: return the flags from the table in
-     "Start flags". This is the only place that names pi's tools. The excluded
+   * `piArgs({mode, denyExec, session, lost})`: return the flags from the table
+     in "Start flags". `removedTools` names the tools that a later call can get
+     back. These two are the only places that name pi's tools. The excluded
      names form one comma-separated list. For read-only mode the array is
      `--mode`, `rpc`, `--exclude-tools`,
      `mcp__*__pi_run,bash,powershell,edit,write`, `--tools`,
@@ -856,6 +868,9 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
    * If a new session has no session file at the end of the call, return
      `session_id: null` and delete the record. pi has stored nothing at that
      point.
+   * Delete no record of a known session, and always return its ID. If its file
+     is missing for some time, it keeps its mode and directory once the file is
+     back.
    * Remove an idle process from the pool when it exits by itself.
    * Copy `raceAbort` (sibling `acp.ts`, lines 54-62).
    * Append log events: `start`, `turn_start`, `turn_end`, `cancel`, `stop`,

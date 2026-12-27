@@ -38222,14 +38222,18 @@ function sessionMode(a) {
   if (a.storedMode !== null) return a.storedMode;
   return a.coldLoad ? "read-only" : "read-write";
 }
+function removedTools(mode, denyExec) {
+  if (mode === "read-only") return ["edit", "write", "bash"];
+  return denyExec ? ["bash"] : [];
+}
 function piArgs(a) {
   const readOnly = a.mode === "read-only";
   const excluded = ["mcp__*__pi_run"];
   if (readOnly || a.denyExec) excluded.push("bash", "powershell");
   if (readOnly) excluded.push("edit", "write");
   const added = readOnly || a.denyExec ? ["+read", "+grep", "+find", "+ls"] : [];
-  if (a.wasLimited && !readOnly) added.push("+edit", "+write");
-  if (a.wasLimited && !readOnly && !a.denyExec) added.push("+bash");
+  const removed = removedTools(a.mode, a.denyExec);
+  for (const name of a.lost ?? []) if (!removed.includes(name)) added.push(`+${name}`);
   const args = ["--mode", "rpc", "--exclude-tools", excluded.join(",")];
   if (added.length > 0) args.push("--tools", added.join(","));
   if (a.session !== void 0) args.push("--session", a.session);
@@ -38724,6 +38728,7 @@ var RpcProcess = class {
   }
   command(type, fields = {}, ms = this.limits.commandMs) {
     if (this.dead) return Promise.reject(new Failed(this.dead));
+    if (this.stopping) return Promise.reject(new Failed({ kind: "exit", text: "pi was stopped." }));
     const id = `r${this.nextId++}`;
     return new Promise((resolve, reject) => {
       const onTimeout = () => {
@@ -38922,18 +38927,14 @@ var PiRunner = class {
       const skill = req.skill ?? (req.taskTypeExplicit === "review" ? readSetting("REVIEW_SKILL") : void 0);
       const request = { sessionId: req.sessionId, model: req.model, thinking: req.thoughtLevel, skill };
       const state = await raceAbort(signal, live.pi.setup(request));
-      if ("kind" in state) {
-        if (state.kind !== "session") return this.failedBy(state, { session_id });
-        this.sessions.delete(req.sessionId);
-        return this.failedBy(state);
-      }
+      if ("kind" in state) return this.failedBy(state, { session_id });
       const { sessionId, sessionFile: file2 } = state;
       const session = {
         id: sessionId,
         cwd: known?.cwd ?? req.cwdNormalized,
         file: file2,
         mode,
-        wasLimited: this.wasLimited(call) || mode === "read-only" || req.denyExec,
+        lost: [.../* @__PURE__ */ new Set([...this.lostTools(call), ...removedTools(mode, req.denyExec)])],
         stamp: null
       };
       call.sessionId = live.sessionId = sessionId;
@@ -38950,9 +38951,11 @@ var PiRunner = class {
       log("turn_start", { session_id: sessionId, pid: live.pi.pid });
       const turn = await live.pi.turn(prompt, { signal, onProgress: call.onProgress });
       session.stamp = stampOf(file2);
-      if (session.stamp === null) this.sessions.delete(sessionId);
+      if (turn.stopReason !== null) session.lost = removedTools(mode, req.denyExec);
+      const stored = known !== void 0 || session.stamp !== null;
+      if (!stored) this.sessions.delete(sessionId);
       keep = turn.end === "settled" && turn.state.sessionId === sessionId && session.stamp !== null;
-      return this.judge(call, state, turn, session.stamp === null ? null : sessionId);
+      return this.judge(call, state, turn, stored ? sessionId : null);
     } catch (err) {
       if (!signal.aborted) throw err;
       return this.interrupted(call, { session_id });
@@ -38961,8 +38964,8 @@ var PiRunner = class {
     }
   }
   /** Nothing is known about a session from before this server. */
-  wasLimited({ req, known }) {
-    return known ? known.wasLimited : req.sessionId !== void 0;
+  lostTools({ req, known }) {
+    return known?.lost ?? (req.sessionId === void 0 ? [] : removedTools("read-only", false));
   }
   /** Sets the process of the call, or returns why there is none. */
   async getProcess(call, mode) {
@@ -38985,7 +38988,7 @@ var PiRunner = class {
       return failed("invalid_request", `The directory "${cwd}" does not exist or cannot be entered.`, { session_id });
     }
     const session = known?.file && stampOf(known.file) !== null ? known.file : req.sessionId;
-    const pi = start(call.cmd, piArgs({ mode, denyExec, session, wasLimited: this.wasLimited(call) }), cwd);
+    const pi = start(call.cmd, piArgs({ mode, denyExec, session, lost: this.lostTools(call) }), cwd);
     const live = { pi, flags, sessionId: req.sessionId ?? null };
     call.live = live;
     this.processes.add(live);

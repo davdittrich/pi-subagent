@@ -10,6 +10,7 @@ import {
   piArgs,
   readSetting,
   redactSecrets,
+  removedTools,
   sessionMode,
   turnReport,
   validateRequest,
@@ -43,8 +44,8 @@ interface Session {
   cwd: string;
   file: string | null;
   mode: SessionMode;
-  /** A call has run, or can have run, with fewer tools than read-write has. */
-  wasLimited: boolean;
+  /** Built-in tools that the session can be without now. */
+  lost: string[];
   /** State of the session file after the last turn; null if there is no file. */
   stamp: string | null;
 }
@@ -168,11 +169,7 @@ export class PiRunner {
       const skill = req.skill ?? (req.taskTypeExplicit === "review" ? readSetting("REVIEW_SKILL") : undefined);
       const request = { sessionId: req.sessionId, model: req.model, thinking: req.thoughtLevel, skill };
       const state = await raceAbort(signal, live.pi.setup(request));
-      if ("kind" in state) {
-        if (state.kind !== "session") return this.failedBy(state, { session_id });
-        this.sessions.delete(req.sessionId!);
-        return this.failedBy(state);
-      }
+      if ("kind" in state) return this.failedBy(state, { session_id });
 
       const { sessionId, sessionFile: file } = state;
       const session: Session = {
@@ -180,7 +177,7 @@ export class PiRunner {
         cwd: known?.cwd ?? req.cwdNormalized,
         file,
         mode,
-        wasLimited: this.wasLimited(call) || mode === "read-only" || req.denyExec,
+        lost: [...new Set([...this.lostTools(call), ...removedTools(mode, req.denyExec)])],
         stamp: null,
       };
       call.sessionId = live.sessionId = sessionId;
@@ -199,9 +196,13 @@ export class PiRunner {
       const turn = await live.pi.turn(prompt, { signal, onProgress: call.onProgress });
 
       session.stamp = stampOf(file);
-      if (session.stamp === null) this.sessions.delete(sessionId);
+      // The start added the other lost tools again, but pi stores that only with a run.
+      if (turn.stopReason !== null) session.lost = removedTools(mode, req.denyExec);
+      // The file of a known session can come back.
+      const stored = known !== undefined || session.stamp !== null;
+      if (!stored) this.sessions.delete(sessionId);
       keep = turn.end === "settled" && turn.state.sessionId === sessionId && session.stamp !== null;
-      return this.judge(call, state, turn, session.stamp === null ? null : sessionId);
+      return this.judge(call, state, turn, stored ? sessionId : null);
     } catch (err) {
       // Only raceAbort rejects: the call ended before its prompt was sent.
       if (!signal.aborted) throw err;
@@ -213,8 +214,8 @@ export class PiRunner {
   }
 
   /** Nothing is known about a session from before this server. */
-  private wasLimited({ req, known }: Call): boolean {
-    return known ? known.wasLimited : req.sessionId !== undefined;
+  private lostTools({ req, known }: Call): string[] {
+    return known?.lost ?? (req.sessionId === undefined ? [] : removedTools("read-only", false));
   }
 
   /** Sets the process of the call, or returns why there is none. */
@@ -250,7 +251,7 @@ export class PiRunner {
     }
     // Without the file, pi looks the ID up and reports that the session is unknown.
     const session = known?.file && stampOf(known.file) !== null ? known.file : req.sessionId;
-    const pi = start(call.cmd, piArgs({ mode, denyExec, session, wasLimited: this.wasLimited(call) }), cwd);
+    const pi = start(call.cmd, piArgs({ mode, denyExec, session, lost: this.lostTools(call) }), cwd);
     const live: Live = { pi, flags, sessionId: req.sessionId ?? null };
     call.live = live;
     this.processes.add(live);

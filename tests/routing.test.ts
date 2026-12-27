@@ -18,6 +18,7 @@ import {
   readSetting,
   redactSecrets,
   refusalWarning,
+  removedTools,
   resolveModel,
   resolveThinking,
   sessionMode,
@@ -534,12 +535,16 @@ describe("piArgs", () => {
     assert.deepEqual(piArgs({ mode: "read-only", denyExec: true }), readOnly);
   });
 
-  it("adds the tools that a limited session lost, as far as the call allows them", () => {
-    const tools = (mode: "read-only" | "read-write", denyExec: boolean) =>
-      piArgs({ mode, denyExec, session: "s", wasLimited: true })[5];
-    assert.equal(tools("read-write", false), "+edit,+write,+bash");
-    assert.equal(tools("read-write", true), "+read,+grep,+find,+ls,+edit,+write");
-    assert.equal(tools("read-only", false), "+read,+grep,+find,+ls");
+  it("adds the tools that a session lost, as far as the call allows them", () => {
+    const tools = (mode: "read-only" | "read-write", denyExec: boolean, lost: string[]) =>
+      piArgs({ mode, denyExec, session: "s", lost })[5];
+    const all = removedTools("read-only", false);
+    const shell = removedTools("read-write", true);
+    assert.equal(tools("read-write", false, all), "+edit,+write,+bash");
+    assert.equal(tools("read-write", true, all), "+read,+grep,+find,+ls,+edit,+write");
+    assert.equal(tools("read-only", false, all), "+read,+grep,+find,+ls");
+    assert.equal(tools("read-write", false, shell), "+bash");
+    assert.equal(tools("read-write", true, shell), "+read,+grep,+find,+ls");
   });
 
   it("adds the session and keeps the tool flags", () => {

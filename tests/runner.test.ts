@@ -283,6 +283,31 @@ describe("modes", { concurrency: 4 }, () => {
       assert.deepEqual(excluded(w), [NO_SHELL, READ_WRITE]);
       assert.ok(!alive(w.starts()[0]!.pid));
     }));
+
+  it("gives a session back only the tools that are removed now", TEST, () =>
+    withServer({ PI_SUBAGENT_IDLE_PROCESSES: "0" }, async ({ ok, starts }) => {
+      let session_id: string | undefined;
+      // pi stores the tools only with a run, so a handled prompt gives nothing back.
+      const handled = { prompt: "[[fake:handled]]" };
+      for (const args of [{ deny_exec: true }, { read_only: true }, { deny_exec: true, read_only: false }, handled, {}, {}]) {
+        ({ session_id } = await ok({ session_id, ...args }));
+      }
+      const readTools = "+read,+grep,+find,+ls";
+      assert.deepEqual(
+        starts().map((s) => flag(s.args, "--tools")),
+        [readTools, readTools, `${readTools},+edit,+write`, "+bash", "+bash", undefined],
+      );
+    }));
+
+  it("restarts a session with the flags of its last start", TEST, () =>
+    withServer({ PI_SUBAGENT_IDLE_PROCESSES: "0" }, async ({ dir, ok, starts }) => {
+      for (const limit of [{}, { deny_exec: true }, { read_only: true }]) {
+        const { session_id } = await ok(limit);
+        await ok({ session_id, ...limit });
+        const [first, second] = starts().slice(-2);
+        assert.deepEqual(second!.args, [...first!.args, "--session", path.join(dir, `${session_id}.jsonl`)]);
+      }
+    }));
 });
 
 describe("idle pool", { concurrency: 4 }, () => {
@@ -472,16 +497,27 @@ describe("sessions", { concurrency: 4 }, () => {
       assert.ok(!alive(starts()[0]!.pid));
     }));
 
-  it("returns pi's message for an unknown session, and for one whose file is gone", TEST, () =>
-    withServer({}, async ({ dir, ok, fails }) => {
+  it("returns pi's message for an unknown session, and for one whose file is gone until it is back", TEST, () =>
+    withServer({}, async (w) => {
+      const { dir, ok, fails, prompts } = w;
       const unknown = await fails({ session_id: "nobody" }, "invalid_request");
       assert.match(unknown.message, /^No session found matching/);
       assert.equal(unknown.session_id, null);
-      const { session_id } = await ok({});
-      fs.rmSync(path.join(dir, `${session_id}.jsonl`));
+      const { session_id } = await ok({ cwd: dir });
+      const file = path.join(dir, `${session_id}.jsonl`);
+      fs.renameSync(file, `${file}.away`);
       const gone = await fails({ session_id }, "invalid_request");
       assert.match(gone.message, /^No session found matching/);
-      assert.equal(gone.session_id, null);
+      assert.equal(gone.session_id, session_id);
+      fs.renameSync(`${file}.away`, file);
+      const running = fails({ session_id, prompt: "[[fake:slow_command]]", timeout_ms: 1000 }, "timeout");
+      await until("the prompt", () => prompts().length === 2);
+      fs.renameSync(file, `${file}.away`);
+      assert.equal((await running).session_id, session_id);
+      fs.renameSync(`${file}.away`, file);
+      await ok({ session_id });
+      assert.equal(excluded(w).at(-1), READ_WRITE);
+      assert.match((await fails({ session_id, cwd: "/" }, "invalid_request")).message, /is not the directory of the session/);
     }));
 });
 

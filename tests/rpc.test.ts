@@ -186,6 +186,15 @@ describe("start and exit", { concurrency: true }, () => {
       assert.equal((await pi.exited).code, null);
     }));
 
+  it("sends no command to a pi that is being stopped", () =>
+    withFake({ env: { FAKE_PI: "ignore_term" } }, async ({ pi, commands }) => {
+      await setUp(pi);
+      const setup = pi.setup({ model: "other" });
+      await pi.stop();
+      assert.ok("kind" in (await setup));
+      assert.deepEqual(commands().map((c) => c.type), ["get_state", "get_available_models"]);
+    }));
+
   it("sends a second SIGTERM before SIGKILL", async () => {
     const script = 'let n = 0; process.on("SIGTERM", () => ++n === 2 && process.exit(42)); console.log("up"); setInterval(() => {}, 1000)';
     const pi = start([process.execPath, "-e", script], [], "/", { termMs: 200, killMs: 5000 });

@@ -157,10 +157,12 @@ The rows apply from the top, and the first match wins.
 - `deny_exec: true` removes the built-in shell tools, `bash` and `powershell`,
   for one call. The server does not store it. A follow-up that leaves it out gets
   the shell back if the session is read-write.
-- A read-write call gives a session `bash`, `edit` and `write` back if an earlier
-  call ran without them. It does the same for a session from before a server
-  restart. This also turns on a tool that your pi setting `defaultTools` leaves
-  out.
+- A read-write call gives a session back the tools that it is still without:
+  `bash` after `deny_exec`, and also `edit` and `write` after read-only. It gives
+  back all three to a session from before a server restart. This also turns on
+  such a tool if your pi setting `defaultTools` leaves it out. `powershell` does
+  not come back, because pi would offer it on each system. Start a new session to
+  get it.
 - Read-only is not a sandbox. Extension and MCP tools can still write files.
 - Shell commands in a read-write session run without asking. A `code` call can
   edit files outside `cwd`. There is no `allow_exec` setting.
@@ -179,6 +181,9 @@ A missing key, a model that pi does not list, or an ambiguous name gives
 thinking reports `off` and ignores another level with a warning. Without
 `thought_level`, a new session uses pi's own default, and a follow-up keeps the
 level of its session.
+
+A follow-up with `model` that is cancelled or times out just before its prompt can
+leave the session on that model. The result of the next call names the model.
 
 ## Sessions
 
