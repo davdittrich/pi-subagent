@@ -38925,9 +38925,17 @@ var PiRunner = class {
   shuttingDown = false;
   async run(input2, opts) {
     const startTime = Date.now();
-    const result = await this.admit(input2, opts, startTime);
-    (result.ok ? result.data : result.error).duration_ms = Date.now() - startTime;
-    return redactAll(result);
+    let done;
+    try {
+      const result = await this.admit(input2, opts, startTime);
+      done = result.ok ? result.data : result.error;
+      done.duration_ms = Date.now() - startTime;
+      return redactAll(result);
+    } catch (err) {
+      const { session_id, usage } = done ?? { session_id: input2.session_id ?? null, usage: null };
+      const extra = { session_id, usage, duration_ms: Date.now() - startTime };
+      return redactAll(failed("protocol_error", `pi_run failed: ${err.message}`, extra));
+    }
   }
   async shutdown() {
     this.shuttingDown = true;

@@ -89,9 +89,18 @@ export class PiRunner {
     opts: { signal: AbortSignal; onProgress?: (info: ProgressInfo) => void },
   ): Promise<PiRunResult> {
     const startTime = Date.now();
-    const result = await this.admit(input, opts, startTime);
-    (result.ok ? result.data : result.error).duration_ms = Date.now() - startTime;
-    return redactAll(result) as PiRunResult;
+    let done: PiRunSuccess | PiRunError | undefined;
+    try {
+      const result = await this.admit(input, opts, startTime);
+      done = result.ok ? result.data : result.error;
+      done.duration_ms = Date.now() - startTime;
+      return redactAll(result) as PiRunResult;
+    } catch (err) {
+      // For example a structured_output that is nested too deep to walk. With the session, the caller can ask again.
+      const { session_id, usage } = done ?? { session_id: input.session_id ?? null, usage: null };
+      const extra = { session_id, usage, duration_ms: Date.now() - startTime };
+      return redactAll(failed("protocol_error", `pi_run failed: ${(err as Error).message}`, extra)) as PiRunResult;
+    }
   }
 
   async shutdown(): Promise<void> {

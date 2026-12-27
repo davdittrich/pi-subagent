@@ -41,6 +41,7 @@
 //   leak_usage      FAKE_PI_API_KEY as a nested field name in the usage
 //   leak_tool       a tool named FAKE_PI_API_KEY that succeeds, then one that fails, then the reply
 //   odd_usage       usage fields named like the parts of every object: __proto__ and constructor
+//   deep            a JSON reply of 5000 nested lists
 //   touch_file      the session file changes 100 ms after the turn
 //   retry           a message that ends in an error, then the reply
 //   handled_run     handled, but the command starts its own run, which replies after 200 ms
@@ -256,6 +257,7 @@ const RUNS = {
   leak_usage: () => message("fake reply", "stop", { usage: { ...usage(), extra: { [process.env.FAKE_PI_API_KEY]: 1 } } }),
   // The brackets make an own field; without them, __proto__ sets the prototype.
   odd_usage: () => message("fake reply", "stop", { usage: { ...usage(), ["__proto__"]: { fake: 1 }, constructor: { fake: 1 } } }),
+  deep: () => message("[".repeat(5000) + "]".repeat(5000)),
   leak_tool: async () => {
     await message("", "toolUse");
     for (const isError of [false, true]) await tool("t1", {}, "done", isError, process.env.FAKE_PI_API_KEY);

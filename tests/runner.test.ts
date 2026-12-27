@@ -255,6 +255,15 @@ describe("results", { concurrency: 4 }, () => {
       const next = await ok({ session_id });
       assert.equal(next.response, "fake reply");
     }));
+
+  it("names the session when a reply is nested too deep to return", TEST, () =>
+    withServer({}, async ({ ok, fails }) => {
+      const error = await fails({ prompt: "[[fake:deep]]", json_schema: {} }, "protocol_error");
+      assert.match(error.message, /^pi_run failed: /);
+      assert.equal(error.usage?.totalTokens, 15);
+      const next = await ok({ session_id: error.session_id! });
+      assert.equal(next.response, "fake reply");
+    }));
 });
 
 describe("modes", { concurrency: 4 }, () => {
