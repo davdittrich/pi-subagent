@@ -404,9 +404,10 @@ describe("turn", { concurrency: true }, () => {
     withFake({}, async ({ pi }) => {
       await setUp(pi);
       assert.equal((await turn(pi, "[[fake:late_settled]]")).handled, true);
-      const result = await turn(pi, "hi");
+      // `split` pauses in its reply. Events that arrive in one read would hide an early end.
+      const result = await turn(pi, "[[fake:split]]");
       assert.equal(result.failure, null);
-      assert.equal(result.text, "fake reply");
+      assert.equal(result.text, "é😀 ok");
     }));
 
   it("reports that a handled prompt moved pi to another session", () =>
