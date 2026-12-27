@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { ProgressNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { alive, fails, fakePiCmd, ok, until, withMcpClient, withTmpDir, type Args, type Failed, type Success } from "./mcp-helper.js";
 import { PiRunner } from "../src/runner.js";
 
@@ -64,6 +65,16 @@ async function serve(dir: string, env: Record<string, string>, fn: (w: World) =>
 const withServer = (env: Record<string, string>, fn: (w: World) => Promise<void>): Promise<void> =>
   withTmpDir("pi-run-", (dir) => serve(dir, env, fn));
 
+async function progress(client: Client, prompt: string): Promise<string[]> {
+  const messages: string[] = [];
+  // Not `onprogress`: the SDK client drops a progress message that it reads together with the result.
+  client.setNotificationHandler(ProgressNotificationSchema, ({ params }) => {
+    if (params.progressToken === prompt) messages.push(params.message!);
+  });
+  await client.callTool({ name: "pi_run", arguments: { prompt }, _meta: { progressToken: prompt } });
+  return messages;
+}
+
 const flag = (args: string[], name: string): string | undefined => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const READ_ONLY = "mcp__*__pi_run,bash,powershell,edit,write";
 const NO_SHELL = "mcp__*__pi_run,bash,powershell";
@@ -84,15 +95,9 @@ describe("contract", { concurrency: 4 }, () => {
 
   it("sends progress messages for text and tools", TEST, () =>
     withServer({}, async ({ client }) => {
-      const messages: string[] = [];
-      await client.callTool({ name: "pi_run", arguments: { prompt: "[[fake:tool_fail]]" } }, undefined, {
-        onprogress: (p) => messages.push(p.message!),
-      });
-      assert.deepEqual(messages.slice(0, 4), ["bash (running)", "bash (failed)", "bash (running)", "bash (failed)"]);
-      await client.callTool({ name: "pi_run", arguments: { prompt: "text" } }, undefined, {
-        onprogress: (p) => messages.push(p.message!),
-      });
-      assert.equal(messages.at(-1), "Receiving response (10 bytes)");
+      const tools = await progress(client, "[[fake:tool_fail]]");
+      assert.deepEqual(tools.slice(0, 4), ["bash (running)", "bash (failed)", "bash (running)", "bash (failed)"]);
+      assert.deepEqual(await progress(client, "text"), ["Receiving response (10 bytes)"]);
     }));
 
   it("reports a failed tool once with its count, and tool_calls only with verbose", TEST, () =>
@@ -725,10 +730,7 @@ describe("secrets", { concurrency: 4 }, () => {
 
   it("keeps a key out of progress messages", TEST, () =>
     withServer({ FAKE_PI_API_KEY: KEY }, async ({ client }) => {
-      const messages: string[] = [];
-      await client.callTool({ name: "pi_run", arguments: { prompt: "[[fake:leak_tool]]" } }, undefined, {
-        onprogress: (p) => messages.push(p.message!),
-      });
+      const messages = await progress(client, "[[fake:leak_tool]]");
       const ends = ["running", "completed", "running", "failed"];
       assert.deepEqual(messages.slice(0, 4), ends.map((end) => `[redacted] (${end})`));
     }));
