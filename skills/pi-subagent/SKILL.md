@@ -36,7 +36,8 @@ Local models are slow and need narrow tasks. Every call should:
   read-write.
 - Mode rules, in order: `read_only` wins, then `task_type`, then the session's
   stored mode.
-- An unknown `session_id`, for example after a server restart, runs read-only.
+- An unknown `session_id`, for example after a server restart, runs read-only,
+  with a warning. Pass `read_only: false` to let it edit again.
   A new session without `task_type` runs read-write.
 - `deny_exec` applies to one call and is not stored. Repeat it in each
   follow-up, or the follow-up gets the shell back when it is read-write.

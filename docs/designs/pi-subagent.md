@@ -354,7 +354,8 @@ new read of the conversation.
 
 The records are gone, so the server starts `pi --session <id>` in the given
 `cwd`. pi finds the session if it belongs to that directory. If not, or if the
-ID is unknown, pi prints a message and exits (tested). The server returns
+ID is unknown, pi prints a message and exits (tested). If the call names no mode,
+the session runs read-only and the result says so in a warning. The server returns
 `invalid_request` with that message. Only these two messages count as a session
 error: `Session found in different project` on stdout and
 `No session found matching` on stderr. `rpc.ts` searches the kept text of both

@@ -39005,6 +39005,11 @@ var PiRunner = class {
       const request = { sessionId: req.sessionId, model: req.model, thinking: req.thoughtLevel, skill };
       const state = await raceAbort(signal, live.pi.setup(request));
       if ("kind" in state) return this.failedBy(state, { session_id });
+      if (req.sessionId !== void 0 && !known && req.readOnly === void 0 && !req.taskTypeExplicit) {
+        state.warnings.push(
+          "This server does not know the session, for example after a restart, so the session is now read-only. To allow edits and shell commands, pass read_only: false."
+        );
+      }
       const { sessionId, sessionFile: file2 } = state;
       const session = {
         id: sessionId,

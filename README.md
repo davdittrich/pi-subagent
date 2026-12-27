@@ -149,7 +149,7 @@ The mode sets which tools pi may use.
 | `task_type` is `search` or `review` | Read-only |
 | `task_type` is `code` | Read-write |
 | A follow-up on a known session | The mode stored with that session |
-| A `session_id` that is not known to the server | Read-only |
+| A `session_id` that is not known to the server | Read-only, with a warning |
 | A new session with no `task_type` | Read-write |
 
 The rows apply from the top, and the first match wins.

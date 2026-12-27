@@ -289,6 +289,18 @@ describe("modes", { concurrency: 4 }, () => {
       assert.equal(flag(w.starts()[1]!.args, "--tools"), "+edit,+write,+bash");
     }));
 
+  it("warns once if a session is read-only only because the server does not know it", TEST, () =>
+    withServer({}, async (w) => {
+      for (const id of ["old-1", "old-2", "old-3"]) fs.writeFileSync(path.join(w.dir, `${id}.jsonl`), "{}\n");
+      const [warning, ...others] = (await w.ok({ session_id: "old-1" })).warnings ?? [];
+      assert.match(warning ?? "", /read-only.*read_only: false/s);
+      assert.deepEqual(others, []);
+      assert.equal((await w.ok({ session_id: "old-1" })).warnings, undefined);
+      assert.equal((await w.ok({ session_id: "old-2", read_only: true })).warnings, undefined);
+      assert.equal((await w.ok({ session_id: "old-3", task_type: "review" })).warnings, undefined);
+      assert.equal((await w.ok({})).warnings, undefined);
+    }));
+
   it("does not store the mode of a call whose setup fails", TEST, () =>
     withServer({}, async (w) => {
       const { session_id } = await w.ok({ read_only: true });
