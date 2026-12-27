@@ -176,7 +176,8 @@ A missing key, a model that pi does not list, or an ambiguous name gives
 `model_not_found`. The message lists the live models.
 
 `thought_level` sets the thinking level from this turn on. A model without
-thinking reports `off`. Without `thought_level`, pi's own default applies.
+thinking reports `off`. Without `thought_level`, a new session uses pi's own
+default, and a follow-up keeps the level of its session.
 
 ## Sessions
 
