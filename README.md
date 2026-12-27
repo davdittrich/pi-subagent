@@ -351,7 +351,9 @@ let a call edit files or run commands.
   logs. It cannot remove keys that only pi's `auth.json` holds.
 - An `sk-` token counts as a key only if it has 6 or more letters, digits, `_` or
   `-` after `sk-` and holds a digit or a capital letter. Others, such as
-  `sk-local-secret` or `sk-1234`, stay in the text unless the next rule applies.
+  `sk-local-secret` or `sk-1234`, stay in the text unless a later rule applies.
+- Tokens of GitHub, GitLab, Hugging Face, Slack, AWS (access key ID) and Google
+  (API key) are removed by their fixed form.
 - The server also removes the value of each of its environment variables that
   ends in `_KEY`, `_TOKEN`, `_SECRET` or `_PASSWORD`, in capital or small letters,
   if the value has 8 or more characters.

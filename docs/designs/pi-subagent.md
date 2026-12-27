@@ -784,11 +784,12 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
      variable. An `sk-` token counts as a key only if it has 6 or more
      letters, digits, `_` or `-` after `sk-`, because the locale `sk-SK` is no
      key, and holds a digit or a capital letter, because names such as
-     `sk-fading-circle` have neither. A variable counts if its name ends in
-     `_KEY`, `_TOKEN`, `_SECRET` or `_PASSWORD`, in capital or small letters, and
-     its value has 8 characters or more. Keys stored only in pi's `auth.json` are
-     unknown to the server. Text
-     that is cut must be redacted before the cut, or a part of a key could stay.
+     `sk-fading-circle` have neither. The tokens of GitHub, GitLab, Hugging
+     Face, Slack, AWS and Google go by their fixed form. A variable counts if
+     its name ends in `_KEY`, `_TOKEN`, `_SECRET` or `_PASSWORD`, in capital or
+     small letters, and its value has 8 characters or more. Keys stored only in
+     pi's `auth.json` are unknown to the server. Text that is cut must be
+     redacted before the cut, or a part of a key could stay.
      So add `clip(text, n)`, which does both, and use it for tool errors, tool
      titles and dialog titles.
    * `readSetting`: sibling rule with the new prefix. An empty value counts as

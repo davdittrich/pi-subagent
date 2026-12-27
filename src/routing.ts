@@ -578,14 +578,18 @@ export function piArgs(a: { mode: SessionMode; denyExec: boolean; session?: stri
 /** Environment variables that hold keys. Windows ignores the case of a name, and some tools use small letters. */
 export const KEY_NAME = /_(KEY|TOKEN|SECRET|PASSWORD)$/i;
 
-// Removes sk- tokens and the values of environment variables that hold keys.
+/** Tokens with a fixed form: sk-, GitHub, GitLab, Hugging Face, Slack, AWS and Google. */
+const TOKEN =
+  /\b(?:sk-[\w-]{6,}|gh[opusr]_[\w.-]{36,}|github_pat_\w{50,}|glpat-[\w.-]{20,}|hf_[A-Za-z0-9]{34,}|(?:xox[abeoprs]|xapp)-[\w-]{10,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[\w-]{35})/g;
+
+// Removes these tokens and the values of environment variables that hold keys.
 export function redactSecrets(
   text: string,
   env: Record<string, string | undefined> = process.env,
 ): string {
   // All spans are found in the original text, so a key that contains or overlaps another leaves no rest.
   const spans: [number, number][] = [];
-  for (const m of text.matchAll(/\bsk-[A-Za-z0-9_-]{6,}/g)) {
+  for (const m of text.matchAll(TOKEN)) {
     // Ordinary names, such as the CSS class sk-fading-circle, have neither a digit nor a capital letter.
     if (/[A-Z0-9]/.test(m[0])) spans.push([m.index, m.index + m[0].length]);
   }

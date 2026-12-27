@@ -555,6 +555,27 @@ describe("redactSecrets", () => {
     );
   });
 
+  it("removes the common tokens that have a fixed form", () => {
+    const body = "aB3".repeat(12);
+    for (const token of [
+      `ghp_${body}`,
+      `ghs_123456_${body}.${body}.x-y_z`,
+      `github_pat_${"aB3".repeat(7)}a_${"aB3".repeat(19)}ab`,
+      `glpat-${"aB3-".repeat(5)}`,
+      `glpat-${body}.01.a1b2c3d4e`,
+      `hf_${body}`,
+      "xoxb-123456789012-abcDEF",
+      "xapp-1-A012-345-abc",
+      "AKIAIOSFODNN7EXAMPLE",
+      `AIza${"aB3-_".repeat(7)}`,
+    ]) {
+      assert.equal(redactSecrets(`<${token}>`, {}), "<[redacted]>", token);
+    }
+    for (const text of ["ghp_token", "github_pat_name", "glpat-prefix", "hf_hub_download", "hf_transformers_model_name_or_path", "xoxb-", "AKIA", "AIzaKey"]) {
+      assert.equal(redactSecrets(text, {}), text);
+    }
+  });
+
   it("tells an sk- token from an ordinary name by a digit or a capital letter", () => {
     for (const name of ["sk-fading-circle", "sk-learn-contrib", "sk-folding-cube", "sk-toggleable__label-arrow"]) {
       assert.equal(redactSecrets(`<${name}>`, {}), `<${name}>`);

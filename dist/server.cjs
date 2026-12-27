@@ -38246,9 +38246,10 @@ function piArgs(a) {
   return args;
 }
 var KEY_NAME = /_(KEY|TOKEN|SECRET|PASSWORD)$/i;
+var TOKEN = /\b(?:sk-[\w-]{6,}|gh[opusr]_[\w.-]{36,}|github_pat_\w{50,}|glpat-[\w.-]{20,}|hf_[A-Za-z0-9]{34,}|(?:xox[abeoprs]|xapp)-[\w-]{10,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[\w-]{35})/g;
 function redactSecrets(text, env = process.env) {
   const spans = [];
-  for (const m of text.matchAll(/\bsk-[A-Za-z0-9_-]{6,}/g)) {
+  for (const m of text.matchAll(TOKEN)) {
     if (/[A-Z0-9]/.test(m[0])) spans.push([m.index, m.index + m[0].length]);
   }
   for (const [name, value] of Object.entries(env)) {
