@@ -386,7 +386,8 @@ digit at both ends. Step 3 then compares the full ID.
 ### Extension dialogs
 
 An extension can open a dialog that waits for an answer. The server replies
-`cancelled` to each one at once and adds a warning with the dialog's title. A
+`cancelled` to each one at once and adds a warning with the start of the first 10
+titles. A
 tool call that asked for approval was then refused, and the run went on
 (tested).
 
@@ -830,7 +831,8 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
      tools            name, arguments, status and error text of each tool call; at
                       most 1000, as in the sibling
      toolCount        number of all tool calls, for tool_calls_count
-     dialogs          titles of dialogs cancelled since the last turn
+     dialogs          start of the first 11 titles of dialogs cancelled since the
+                      last turn
    ```
 
    * `setup` runs step 3. On a process whose state is known, it returns that

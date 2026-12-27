@@ -38190,10 +38190,9 @@ function summarizeToolErrors(failures) {
   }
   return [...byKey.values()];
 }
+var listTitles = (titles) => titles.slice(0, 10).join(", ") + (titles.length > 10 ? " and more" : "");
 function refusalWarning(titles) {
-  const shown = titles.slice(0, 10).map((t) => clip(t, 100)).join(", ");
-  const more = titles.length > 10 ? ` +${titles.length - 10} more` : "";
-  return `Cancelled an extension dialog: ${shown}${more}. pi may have refused a tool call or ended its turn early.`;
+  return `Cancelled an extension dialog: ${listTitles(titles)}. pi may have refused a tool call or ended its turn early.`;
 }
 function turnReport(turn, verbose) {
   const report = {};
@@ -38381,6 +38380,7 @@ var MAX_REPLY_BYTES = 4 * 1024 * 1024;
 var MAX_OUTPUT_BYTES = 64 * 1024;
 var RAW_OUTPUT_BYTES = 2 * MAX_OUTPUT_BYTES + 1;
 var MAX_TOOL_CALLS = 1e3;
+var MAX_DIALOGS = 11;
 var DRAIN_MS = 250;
 var POLL_MS = 100;
 var NO_SETUP = "turn needs a successful setup";
@@ -38868,8 +38868,8 @@ var RpcProcess = class {
   }
   refuseDialog({ id, method, title }) {
     if (!DIALOG_METHODS.has(method)) return;
-    this.dialogs.push(String(title ?? method));
     this.send({ type: "extension_ui_response", id, cancelled: true });
+    if (this.dialogs.length < MAX_DIALOGS) this.dialogs.push(clip(String(title ?? method), 100));
   }
   keepOutput(chunk) {
     this.output ??= Buffer.allocUnsafe(2 * RAW_OUTPUT_BYTES);
@@ -38896,8 +38896,7 @@ var RpcProcess = class {
     const how = code === null ? "pi was ended by a signal" : `pi exited with code ${code}`;
     const text = output2 ? `${how}: ${output2}` : `${how}.`;
     if (this.started || code !== 0 || this.dialogs.length === 0) return { kind: "exit", text };
-    const titles = this.dialogs.map((title) => `"${title}"`).join(", ");
-    return { kind: "dialog", text: `An extension opened a dialog while pi started: ${titles}. ${text}` };
+    return { kind: "dialog", text: `An extension opened a dialog while pi started: ${listTitles(this.dialogs)}. ${text}` };
   }
   die(failure2) {
     this.dead ??= failure2;

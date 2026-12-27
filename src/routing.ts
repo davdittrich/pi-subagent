@@ -404,11 +404,13 @@ export function summarizeToolErrors(
 
 export type TurnReport = Pick<PiRunSuccess, "tool_calls" | "tool_errors" | "warnings">;
 
+/** The first titles of cancelled dialogs. An extension can ask without end. */
+export const listTitles = (titles: readonly string[]): string =>
+  titles.slice(0, 10).join(", ") + (titles.length > 10 ? " and more" : "");
+
 // An extension dialog that the server cancelled is otherwise invisible.
 export function refusalWarning(titles: readonly string[]): string {
-  const shown = titles.slice(0, 10).map((t) => clip(t, 100)).join(", ");
-  const more = titles.length > 10 ? ` +${titles.length - 10} more` : "";
-  return `Cancelled an extension dialog: ${shown}${more}. pi may have refused a tool call or ended its turn early.`;
+  return `Cancelled an extension dialog: ${listTitles(titles)}. pi may have refused a tool call or ended its turn early.`;
 }
 
 /** Per-turn report shared by the success result and the errors. */

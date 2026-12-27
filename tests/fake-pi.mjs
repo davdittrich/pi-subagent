@@ -243,6 +243,11 @@ const RUNS = {
     const answer = await dialog({ method: "confirm", title: "Fake question?", message: "Go on?" });
     await message(JSON.stringify(answer));
   },
+  dialogs: async () => {
+    const record = { type: "extension_ui_request", method: "confirm" };
+    for (let i = 0; i < 50; i++) await send({ ...record, id: `d${i}`, title: `t${i} ${"y".repeat(150)}` });
+    await message("fake reply");
+  },
   tool_fail: async () => {
     await message("", "toolUse");
     await tool("t1", { command: "false" }, "fake tool error", true);

@@ -178,7 +178,7 @@ describe("start and exit", { concurrency: true }, () => {
       const failure = await pi.setup({});
       assert.ok("kind" in failure);
       assert.equal(failure.kind, "dialog");
-      assert.match(failure.text, /"Fake start question\?".*code 0/);
+      assert.match(failure.text, /: Fake start question\?\. .*code 0/);
     }));
 
   it("ends a pi that ignores SIGTERM, and stop can be called twice", () =>
@@ -496,6 +496,15 @@ describe("turn", { concurrency: true }, () => {
       assert.deepEqual(result.dialogs, ["Fake question?"]);
       assert.equal(commands().filter((c) => c.type === "extension_ui_response").length, 1);
       assert.deepEqual((await turn(pi, "hi")).dialogs, []);
+    }));
+
+  it("answers every dialog and keeps the start of the first 11 titles", () =>
+    withFake({}, async ({ pi, commands }) => {
+      await setUp(pi);
+      const { dialogs } = await turn(pi, "[[fake:dialogs]]");
+      assert.equal(dialogs.length, 11);
+      assert.ok(dialogs.every((title) => title.length === 100));
+      await until("50 answers", () => commands().filter((c) => c.type === "extension_ui_response").length === 50);
     }));
 
   it("throws without a setup", () =>

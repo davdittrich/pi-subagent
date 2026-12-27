@@ -1,7 +1,9 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
+  clip,
   displayModel,
+  listTitles,
   liveModelList,
   redactSecrets,
   resolveModel,
@@ -72,7 +74,7 @@ export interface TurnResult {
   /** At most 1000; toolCount counts all. */
   tools: ToolCall[];
   toolCount: number;
-  /** Titles of the dialogs cancelled since the last turn. */
+  /** The start of the titles of the first 11 dialogs cancelled since the last turn. */
   dialogs: string[];
 }
 
@@ -126,6 +128,8 @@ const MAX_OUTPUT_BYTES = 64 * 1024;
 /** Raw output to keep. One byte more than twice the limit shows that something was cut. */
 const RAW_OUTPUT_BYTES = 2 * MAX_OUTPUT_BYTES + 1;
 const MAX_TOOL_CALLS = 1000;
+/** One more than the messages name, which shows that there were more. */
+const MAX_DIALOGS = 11;
 /** Time to read what is left in the pipes after pi exited. */
 const DRAIN_MS = 250;
 const POLL_MS = 100;
@@ -694,8 +698,8 @@ class RpcProcess implements PiProcess {
 
   private refuseDialog({ id, method, title }: PiRecord): void {
     if (!DIALOG_METHODS.has(method as string)) return;
-    this.dialogs.push(String(title ?? method));
     this.send({ type: "extension_ui_response", id, cancelled: true });
+    if (this.dialogs.length < MAX_DIALOGS) this.dialogs.push(clip(String(title ?? method), 100));
   }
 
   private keepOutput(chunk: Buffer): void {
@@ -728,8 +732,7 @@ class RpcProcess implements PiProcess {
     const how = code === null ? "pi was ended by a signal" : `pi exited with code ${code}`;
     const text = output ? `${how}: ${output}` : `${how}.`;
     if (this.started || code !== 0 || this.dialogs.length === 0) return { kind: "exit", text };
-    const titles = this.dialogs.map((title) => `"${title}"`).join(", ");
-    return { kind: "dialog", text: `An extension opened a dialog while pi started: ${titles}. ${text}` };
+    return { kind: "dialog", text: `An extension opened a dialog while pi started: ${listTitles(this.dialogs)}. ${text}` };
   }
 
   private die(failure: Failure): void {
