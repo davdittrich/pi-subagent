@@ -36670,6 +36670,10 @@ var ERROR_HINTS = {
   protocol_error: "Check PI_SUBAGENT_LOG_FILE and pi --version.",
   schema_mismatch: "Follow up with session_id asking for JSON only."
 };
+function failed(error_code, message, extra = {}) {
+  const error62 = { error_code, message, hint: ERROR_HINTS[error_code], session_id: null, usage: null, duration_ms: 0 };
+  return { ok: false, error: { ...error62, ...extra } };
+}
 var DEPTH_HINT = "Do the task yourself. pi_run cannot run inside pi_run.";
 var DIGEST_CONTRACT = "\n\n---\nOUTPUT CONTRACT (digest): Return ONLY a compressed digest \u2014 key findings, decisions, and file:line references. Do NOT echo file contents or restate the input. Omit preamble and narration.\n";
 var SKILL_NAME = /^[A-Za-z0-9_.:-]{1,100}$/;
@@ -36705,31 +36709,19 @@ function checkJsonReply(text, validate2) {
 }
 var MAX_TIMEOUT_MS = 2147483647;
 var VALID_TASK_TYPES = /* @__PURE__ */ new Set(["search", "review", "code"]);
-function invalidError(message) {
-  return {
-    ok: false,
-    error: {
-      error_code: "invalid_request",
-      message,
-      hint: ERROR_HINTS.invalid_request,
-      session_id: null,
-      usage: null,
-      duration_ms: 0
-    }
-  };
-}
 function validateRequest(raw) {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-    return invalidError("Request arguments must be an object.");
+    return failed("invalid_request", "Request arguments must be an object.");
   }
   const obj = raw;
   if (typeof obj.prompt !== "string" || obj.prompt.trim().length === 0) {
-    return invalidError("prompt must be a non-empty string.");
+    return failed("invalid_request", "prompt must be a non-empty string.");
   }
   let sessionId;
   if (obj.session_id !== void 0) {
     if (typeof obj.session_id !== "string" || !SESSION_ID.test(obj.session_id)) {
-      return invalidError(
+      return failed(
+        "invalid_request",
         "session_id must be letters, digits, '.', '_' or '-', with a letter or digit at both ends."
       );
     }
@@ -36738,56 +36730,57 @@ function validateRequest(raw) {
   let taskTypeExplicit;
   if (obj.task_type !== void 0) {
     if (typeof obj.task_type !== "string" || !VALID_TASK_TYPES.has(obj.task_type)) {
-      return invalidError("task_type must be one of: search, review, code.");
+      return failed("invalid_request", "task_type must be one of: search, review, code.");
     }
     taskTypeExplicit = obj.task_type;
   }
   let model;
   if (obj.model !== void 0) {
     if (typeof obj.model !== "string" || obj.model.trim().length === 0) {
-      return invalidError("model must be a non-empty string when set.");
+      return failed("invalid_request", "model must be a non-empty string when set.");
     }
     model = obj.model.trim();
   }
   let thoughtLevel;
   if (obj.thought_level !== void 0) {
     if (typeof obj.thought_level !== "string" || obj.thought_level.trim().length === 0) {
-      return invalidError("thought_level must be a non-empty string when set.");
+      return failed("invalid_request", "thought_level must be a non-empty string when set.");
     }
     thoughtLevel = obj.thought_level;
   }
   let cwdExplicit;
   if (obj.cwd !== void 0) {
     if (typeof obj.cwd !== "string" || obj.cwd.trim().length === 0 || !import_node_path.default.isAbsolute(obj.cwd)) {
-      return invalidError("cwd must be a non-empty absolute path when set.");
+      return failed("invalid_request", "cwd must be a non-empty absolute path when set.");
     }
     cwdExplicit = import_node_path.default.resolve(obj.cwd);
   }
   if (obj.verbose !== void 0 && typeof obj.verbose !== "boolean") {
-    return invalidError("verbose must be a boolean when set.");
+    return failed("invalid_request", "verbose must be a boolean when set.");
   }
   if (obj.deny_exec !== void 0 && typeof obj.deny_exec !== "boolean") {
-    return invalidError("deny_exec must be a boolean when set.");
+    return failed("invalid_request", "deny_exec must be a boolean when set.");
   }
   if (obj.read_only !== void 0 && typeof obj.read_only !== "boolean") {
-    return invalidError("read_only must be a boolean when set.");
+    return failed("invalid_request", "read_only must be a boolean when set.");
   }
   if (obj.digest !== void 0 && typeof obj.digest !== "boolean") {
-    return invalidError("digest must be a boolean when set.");
+    return failed("invalid_request", "digest must be a boolean when set.");
   }
   if (obj.skill !== void 0 && (typeof obj.skill !== "string" || !SKILL_NAME.test(obj.skill))) {
-    return invalidError("skill must match [A-Za-z0-9_.:-], 1-100 characters, when set.");
+    return failed("invalid_request", "skill must match [A-Za-z0-9_.:-], 1-100 characters, when set.");
   }
   let json2;
   if (obj.json_schema !== void 0) {
     if (typeof obj.json_schema !== "object" || obj.json_schema === null || Array.isArray(obj.json_schema)) {
-      return invalidError("json_schema must be an object when set.");
+      return failed("invalid_request", "json_schema must be an object when set.");
     }
     const schema = obj.json_schema;
     try {
       json2 = { schema, validate: new AjvJsonSchemaValidator().getValidator(schema) };
     } catch (e) {
-      return invalidError(
+      return failed(
+        "invalid_request",
         `json_schema is not a valid JSON Schema: ${e.message}`
       );
     }
@@ -36795,7 +36788,8 @@ function validateRequest(raw) {
   let timeoutMs;
   if (obj.timeout_ms !== void 0) {
     if (typeof obj.timeout_ms !== "number" || !Number.isInteger(obj.timeout_ms) || obj.timeout_ms < 1 || obj.timeout_ms > MAX_TIMEOUT_MS) {
-      return invalidError(
+      return failed(
+        "invalid_request",
         `timeout_ms must be an integer between 1 and ${MAX_TIMEOUT_MS}.`
       );
     }
@@ -36871,10 +36865,11 @@ function turnReport(turn, verbose) {
   return report;
 }
 var displayModel = (m) => `${m.provider}/${m.id}`;
+var liveModelList = (live) => `Live models: ${live.map(displayModel).join(", ") || "none"}.`;
 function resolveModel(requested, live) {
   const notFound = (problem) => ({
     ok: false,
-    message: `${problem} Live models: ${live.map(displayModel).join(", ") || "none"}.`
+    message: `${problem} ${liveModelList(live)}`
   });
   const needle = requested.toLowerCase();
   const rules = [
@@ -37039,7 +37034,6 @@ function toFailure(err) {
   return { kind: "command", text: `Could not use an answer of pi: ${err instanceof Error ? err.message : String(err)}` };
 }
 var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-var listOrNone = (items) => items.length > 0 ? items.join(", ") : "none";
 var contentText = (content) => content.map((part) => part.type === "text" ? part.text : "").join("");
 function addUsage(sum, usage) {
   for (const [key, value] of Object.entries(usage)) {
@@ -37049,7 +37043,7 @@ function addUsage(sum, usage) {
   return sum;
 }
 var Turn = class {
-  constructor(sessionId, onProgress) {
+  constructor(state, onProgress) {
     this.onProgress = onProgress;
     this.failed = new Promise((_, reject) => {
       this.fail = (failure2) => reject(new Failed(failure2));
@@ -37060,7 +37054,7 @@ var Turn = class {
       end: "settled",
       aborted: false,
       handled: false,
-      sessionId,
+      state,
       text: "",
       lastText: "",
       partial: "",
@@ -37209,6 +37203,8 @@ var RpcProcess = class {
   started = false;
   state = null;
   model = null;
+  /** pi showed that its model or level is no longer the one in `state`. */
+  stale = false;
   /** False if pi has no model or replaced the one that the session chose. */
   modelUsable = false;
   stopping = null;
@@ -37258,7 +37254,7 @@ var RpcProcess = class {
   async turn(prompt, opts) {
     if (!this.state) throw new Error(NO_SETUP);
     const { signal } = opts;
-    const turn = new Turn(this.state.sessionId, opts.onProgress);
+    const turn = new Turn(this.state, opts.onProgress);
     const { result } = turn;
     let onAbort = () => {
     };
@@ -37280,6 +37276,7 @@ var RpcProcess = class {
       signal.removeEventListener("abort", onAbort);
       this.current = null;
     }
+    result.state = this.state;
     result.aborted = signal.aborted;
     result.dialogs = this.dialogs;
     this.dialogs = [];
@@ -37343,7 +37340,10 @@ var RpcProcess = class {
     return { ...state, warnings };
   }
   async readState() {
-    const s = await this.command("get_state");
+    return this.toState(await this.command("get_state"));
+  }
+  toState(s) {
+    this.stale = false;
     const model = s.model;
     this.model = model && model.provider !== "unknown" ? { provider: model.provider, id: model.id } : null;
     return {
@@ -37359,16 +37359,18 @@ var RpcProcess = class {
     const { entries, leafId } = await this.command("get_entries");
     const byId = new Map(entries.map((entry2) => [entry2.id, entry2]));
     let entry = byId.get(leafId);
-    while (entry && entry.type !== "model_change") entry = byId.get(entry.parentId);
+    while (entry && entry.type !== "model_change") {
+      byId.delete(entry.id);
+      entry = byId.get(entry.parentId);
+    }
     return entry?.provider === model.provider && entry.modelId === model.id;
   }
   async liveModels() {
     return (await this.command("get_available_models")).models;
   }
   async noModel() {
-    const live = listOrNone((await this.liveModels()).map(displayModel));
     const cause = this.model ? `The model of this session is not available, and pi would use ${displayModel(this.model)} instead.` : "pi has no model selected.";
-    return { kind: "no_model", text: `${cause} Live models: ${live}.` };
+    return { kind: "no_model", text: `${cause} ${liveModelList(await this.liveModels())}` };
   }
   async setModel({ provider, id }) {
     await this.command("set_model", { provider, modelId: id });
@@ -37380,18 +37382,22 @@ var RpcProcess = class {
     if (skills.includes(skill)) return;
     throw new Failed({
       kind: "invalid",
-      text: `SKILL_NOT_FOUND: pi has no skill "${skill}". Available skills: ${listOrNone(skills)}. pi loads project skills only from a trusted project.`
+      text: `SKILL_NOT_FOUND: pi has no skill "${skill}". Available skills: ${skills.join(", ") || "none"}. pi loads project skills only from a trusted project.`
     });
   }
   async converse(prompt, turn) {
     let settled = turn.nextSettled(true);
     const { disposition } = await this.command("prompt", { message: prompt }, null);
-    if (disposition !== "handled") return settled;
+    if (disposition !== "handled") {
+      await settled;
+      if (this.stale) this.state = await this.readState();
+      return;
+    }
     turn.result.handled = true;
     for (; ; ) {
       settled = turn.nextSettled();
       const s = await this.command("get_state");
-      turn.result.sessionId = s.sessionId;
+      this.state = this.toState(s);
       if (s.isStreaming) await settled;
       else if (s.isCompacting) await sleep(POLL_MS);
       else return;
@@ -37410,7 +37416,7 @@ var RpcProcess = class {
       if ([...this.pending.values()].some(({ type }) => type === "prompt")) {
         throw new Failed({ kind: "unsettled", text: "A command of an extension still ran after the cancel." });
       }
-      if (turn.result.handled) turn.result.sessionId = (await this.command("get_state")).sessionId;
+      if (turn.result.handled || this.stale) this.state = await this.readState();
     };
     try {
       await Promise.race([settle2(), turn.failed]);
@@ -37466,7 +37472,7 @@ var RpcProcess = class {
   }
   readRecord(record2) {
     if (record2.type === "extension_ui_request") return this.refuseDialog(record2);
-    if (record2.type !== "response") return this.current?.read(record2);
+    if (record2.type !== "response") return this.readEvent(record2);
     const request = this.pending.get(record2.id);
     if (!request) return;
     this.pending.delete(record2.id);
@@ -37475,6 +37481,14 @@ var RpcProcess = class {
     const kind = request.type === "prompt" ? "rejected" : "command";
     request.reject(new Failed({ kind, text: `pi refused ${request.type}: ${String(record2.error)}` }));
   }
+  readEvent(event) {
+    if (event.type === "thinking_level_changed") this.stale = true;
+    const message = event.type === "message_end" ? event.message : void 0;
+    if (message?.role === "assistant" && (message.provider !== this.model?.provider || message.model !== this.model?.id)) {
+      this.stale = true;
+    }
+    this.current?.read(event);
+  }
   refuseDialog({ id, method, title }) {
     if (!DIALOG_METHODS.has(method)) return;
     this.dialogs.push(String(title ?? method));
@@ -37482,11 +37496,13 @@ var RpcProcess = class {
   }
   keepOutput(chunk) {
     this.output = Buffer.concat([this.output, chunk]);
-    if (this.output.length > MAX_OUTPUT_BYTES) this.output = Buffer.from(this.output.subarray(-MAX_OUTPUT_BYTES - 1));
+    if (this.output.length > 2 * MAX_OUTPUT_BYTES) this.output = Buffer.from(this.output.subarray(-2 * MAX_OUTPUT_BYTES - 1));
   }
   outputText() {
-    const text = this.output.toString("utf8");
-    return (this.output.length > MAX_OUTPUT_BYTES ? text.replace(/^\S*/, "") : text).trim();
+    const text = Buffer.from(redactSecrets(this.output.toString("utf8")));
+    const rawWasCut = this.output.length > 2 * MAX_OUTPUT_BYTES;
+    const from = Math.max(text.length - MAX_OUTPUT_BYTES, rawWasCut ? MAX_OUTPUT_BYTES : 0);
+    return (from > 0 ? text.subarray(from).toString("utf8").replace(/^\S*/, "") : text.toString("utf8")).trim();
   }
   exitFailure({ error: error62, code, output: output2 }) {
     if (error62) return { kind: "spawn", text: error62.message };
@@ -37629,7 +37645,7 @@ var PiRunner = class {
       const turn = await live.pi.turn(prompt, { signal, onProgress: call.onProgress });
       session.stamp = stampOf(file2);
       if (session.stamp === null) this.sessions.delete(sessionId);
-      keep = turn.end === "settled" && turn.sessionId === sessionId && session.stamp !== null;
+      keep = turn.end === "settled" && turn.state.sessionId === sessionId && session.stamp !== null;
       return this.judge(call, state, turn, session.stamp === null ? null : sessionId);
     } catch (err) {
       if (!signal.aborted) throw err;
@@ -37705,8 +37721,8 @@ var PiRunner = class {
     const { usage, failure: failure2 } = turn;
     const report = turnReport(turn, req.verbose);
     const warnings = [...state.warnings, ...report.warnings ?? []];
-    if (turn.sessionId !== state.sessionId) {
-      warnings.push(`The prompt moved pi to the session ${turn.sessionId}. This session continues without that change.`);
+    if (turn.state.sessionId !== state.sessionId) {
+      warnings.push(`The prompt moved pi to the session ${turn.state.sessionId}. This session continues without that change.`);
     }
     const extra = { session_id, usage, ...report, ...warnings.length > 0 && { warnings } };
     const partial2 = [turn.text, turn.partial].filter(Boolean).join("\n\n");
@@ -37728,8 +37744,8 @@ var PiRunner = class {
       ok: true,
       data: {
         ...extra,
-        model: state.model,
-        thought_level: state.thinkingLevel,
+        model: turn.state.model,
+        thought_level: turn.state.thinkingLevel,
         auth_method: "configured",
         response: turn.text,
         tool_calls_count: turn.toolCount,
@@ -37754,10 +37770,6 @@ var PiRunner = class {
     return timedOut ? failed("timeout", `pi_run timed out after ${call.req.timeoutMs} ms.`, extra) : failed("protocol_error", "The client cancelled pi_run.", extra);
   }
 };
-function failed(error_code, message, extra = {}) {
-  const error62 = { error_code, message, hint: ERROR_HINTS[error_code], session_id: null, usage: null, duration_ms: 0 };
-  return { ok: false, error: { ...error62, ...extra } };
-}
 async function raceAbort(signal, promise2) {
   return new Promise((resolve, reject) => {
     const onAbort = () => reject(signal.reason);
@@ -37949,11 +37961,6 @@ server.registerTool(
         trailingTimer.unref();
       }
     };
-    const onAbort = () => {
-      settled = true;
-      clearTrailingTimer();
-    };
-    extra.signal.addEventListener("abort", onAbort, { once: true });
     try {
       const result = await runner.run(args, {
         signal: extra.signal,
@@ -37967,7 +37974,6 @@ server.registerTool(
     } finally {
       settled = true;
       clearTrailingTimer();
-      extra.signal.removeEventListener("abort", onAbort);
     }
   }
 );
@@ -37985,17 +37991,11 @@ async function shutdownAndExit() {
     process.exit(1);
   }
 }
-var prevOnError = server.server.onerror;
 server.server.onerror = (err) => {
   process.stderr.write(`[pi-subagent] MCP protocol error: ${String(err)}
 `);
-  if (prevOnError) prevOnError(err);
 };
-var prevOnClose = server.server.onclose;
-server.server.onclose = () => {
-  if (prevOnClose) prevOnClose();
-  void shutdownAndExit();
-};
+server.server.onclose = () => void shutdownAndExit();
 process.stdin.on("end", () => void shutdownAndExit());
 process.stdin.on("close", () => void shutdownAndExit());
 process.stdin.on("error", () => void shutdownAndExit());
