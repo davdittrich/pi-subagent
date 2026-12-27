@@ -1,0 +1,599 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import { readFileSync } from "node:fs";
+import {
+  DEPTH_HINT,
+  ERROR_HINTS,
+  appendOutputContract,
+  buildPrompt,
+  checkJsonReply,
+  classifyError,
+  clip,
+  displayModel,
+  parseCount,
+  parseJsonReply,
+  parsePiCmd,
+  piArgs,
+  readSetting,
+  redactSecrets,
+  refusalWarning,
+  resolveModel,
+  resolveSkill,
+  resolveThinking,
+  sessionMode,
+  summarizeToolErrors,
+  turnReport,
+  validateRequest,
+  type ErrorCode,
+  type Failure,
+  type LiveModel,
+  type ToolCall,
+} from "../src/routing.js";
+
+// clip and its users read process.env.
+function withEnv<T>(vars: Record<string, string>, fn: () => T): T {
+  const before = Object.keys(vars).map((k) => [k, process.env[k]] as const);
+  Object.assign(process.env, vars);
+  try {
+    return fn();
+  } finally {
+    for (const [k, v] of before) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
+describe("release version", () => {
+  it("keeps .claude-plugin/plugin.json in step with package.json", () => {
+    const read = (rel: string) =>
+      JSON.parse(readFileSync(new URL(rel, import.meta.url), "utf8")) as { version: string };
+    assert.equal(read("../.claude-plugin/plugin.json").version, read("../package.json").version);
+  });
+});
+
+describe("ERROR_HINTS and DEPTH_HINT", () => {
+  it("holds the design's hints", () => {
+    const rows: Array<[ErrorCode, string]> = [
+      ["pi_missing", "Install pi and put it on PATH, or set pi_cmd."],
+      [
+        "auth_required",
+        "Set the provider's API key in the environment of the server, or run pi auth login with the provider's name in a terminal.",
+      ],
+      [
+        "model_not_found",
+        "Pass provider/id, an exact name, or a unique part of one; the message lists the live models. pi lists a model only if it has a key or login; a llama.cpp router may have to load it first.",
+      ],
+      ["protocol_error", "Check PI_SUBAGENT_LOG_FILE and pi --version."],
+    ];
+    for (const [code, hint] of rows) assert.equal(ERROR_HINTS[code], hint, code);
+    assert.equal(DEPTH_HINT, "Do the task yourself. pi_run cannot run inside pi_run.");
+  });
+});
+
+describe("resolveSkill", () => {
+  it("takes the named skill, else review_skill for an explicit review only", () => {
+    assert.equal(resolveSkill("a:b", "x:y", "review"), "a:b");
+    assert.equal(resolveSkill(undefined, " x:y ", "review"), "x:y");
+    for (const [env, type] of [
+      ["x:y", "search"],
+      ["x:y", "code"],
+      ["x:y", undefined],
+      [undefined, "review"],
+      ["  ", "review"],
+      ["a b`c", "review"],
+    ] as const) {
+      assert.equal(resolveSkill(undefined, env, type), undefined, `${env} ${type}`);
+    }
+  });
+});
+
+describe("appendOutputContract", () => {
+  it("appends the digest contract, then the json contract", () => {
+    const schema = { type: "object" };
+    assert.equal(appendOutputContract("p", false), "p");
+    assert.ok(appendOutputContract("p", true).startsWith("p\n\n---\nOUTPUT CONTRACT (digest)"));
+    const both = appendOutputContract("p", true, schema);
+    assert.ok(both.indexOf("OUTPUT CONTRACT (digest)") < both.indexOf("OUTPUT CONTRACT (json)"));
+    assert.ok(both.endsWith("\n" + JSON.stringify(schema)));
+  });
+});
+
+describe("parseJsonReply", () => {
+  it("parses bare JSON and JSON in a fence with or without the word json", () => {
+    for (const text of ['{"c":1}', '```json\n{"c":1}\n```\n', '```\n{"c":1}\n```']) {
+      assert.deepEqual(parseJsonReply(text), { c: 1 }, text);
+    }
+  });
+
+  it("returns undefined for prose and for another language's fence", () => {
+    for (const text of ["no json", "{broken", 'Here: {"c":1} done', '```python\n{"c":1}\n```']) {
+      assert.equal(parseJsonReply(text), undefined, text);
+    }
+  });
+});
+
+describe("checkJsonReply", () => {
+  const r = validateRequest({
+    prompt: "p",
+    json_schema: { type: "object", properties: { c: { type: "string" } }, required: ["c"] },
+  });
+  assert.ok(r.ok);
+  const { validate } = r.value.json!;
+
+  it("returns the value, or explains and quotes the reply", () => {
+    assert.deepEqual(checkJsonReply('{"c":"red"}', validate), { ok: true, value: { c: "red" } });
+    assert.deepEqual(checkJsonReply("x".repeat(300), validate), {
+      ok: false,
+      message: `reply is not JSON; reply starts: ${"x".repeat(200)}`,
+    });
+    const bad = checkJsonReply('{"c": 1}', validate);
+    assert.ok(!bad.ok && /; reply starts: \{"c": 1\}$/.test(bad.message));
+  });
+
+  it("keeps no part of a key that the cut would split", () => {
+    const c = withEnv({ T_API_KEY: "planted-value-1234" }, () =>
+      checkJsonReply("x".repeat(195) + "planted-value-1234", validate),
+    );
+    assert.ok(!c.ok);
+    assert.doesNotMatch(c.message, /plant/);
+  });
+});
+
+describe("validateRequest", () => {
+  it("fills the defaults", () => {
+    const r = validateRequest({ prompt: "p" });
+    assert.ok(r.ok);
+    assert.equal(r.value.sessionId, undefined);
+    assert.equal(r.value.taskTypeExplicit, undefined);
+    assert.equal(r.value.effectiveTaskTypeDefault, "code");
+    assert.equal(r.value.readOnly, undefined);
+    assert.equal(r.value.denyExec, false);
+    assert.equal(r.value.verbose, false);
+    assert.equal(r.value.digest, false);
+    assert.equal(r.value.cwdNormalized, path.resolve(process.cwd()));
+  });
+
+  it("reads every parameter", () => {
+    const r = validateRequest({
+      prompt: "p",
+      session_id: "abc",
+      task_type: "review",
+      model: " m ",
+      thought_level: "high",
+      cwd: "/tmp/a/../b",
+      verbose: true,
+      read_only: false,
+      deny_exec: true,
+      timeout_ms: 2_147_483_647,
+      digest: true,
+      skill: "a:b-c_d.e",
+    });
+    assert.ok(r.ok);
+    const { cwdExplicit, cwdNormalized, ...v } = r.value;
+    assert.equal(cwdExplicit, path.resolve("/tmp/b"));
+    assert.equal(cwdNormalized, cwdExplicit);
+    assert.deepEqual(v, {
+      prompt: "p",
+      sessionId: "abc",
+      taskTypeExplicit: "review",
+      effectiveTaskTypeDefault: "review",
+      model: "m",
+      thoughtLevel: "high",
+      verbose: true,
+      readOnly: false,
+      denyExec: true,
+      timeoutMs: 2_147_483_647,
+      digest: true,
+      skill: "a:b-c_d.e",
+      json: undefined,
+    });
+  });
+
+  it("accepts pi's session ID form only", () => {
+    for (const id of ["a", "7", "0199a-b_c.d", "A.B"]) {
+      const r = validateRequest({ prompt: "p", session_id: id });
+      assert.equal(r.ok && r.value.sessionId, id, id);
+    }
+    for (const id of ["", "  ", 5, "/a/s.jsonl", "../x", "a/b", "a\\b", ".a", "a.", "-a", "a-", "_a", "a b", "a\n", " a"]) {
+      const r = validateRequest({ prompt: "p", session_id: id });
+      assert.equal(r.ok, false, JSON.stringify(id));
+      if (!r.ok) assert.match(r.error.message, /session_id/);
+    }
+  });
+
+  it("refuses bad input with invalid_request", () => {
+    const rows: unknown[] = [
+      null,
+      [],
+      { prompt: " " },
+      { prompt: "p", task_type: "plan" },
+      { prompt: "p", model: "" },
+      { prompt: "p", thought_level: "  " },
+      { prompt: "p", cwd: "relative" },
+      { prompt: "p", verbose: "yes" },
+      { prompt: "p", read_only: 1 },
+      { prompt: "p", deny_exec: "true" },
+      { prompt: "p", digest: null },
+      { prompt: "p", skill: "a b" },
+      { prompt: "p", skill: "x".repeat(101) },
+      { prompt: "p", json_schema: [1] },
+      { prompt: "p", json_schema: { $ref: "#/nope" } },
+      { prompt: "p", timeout_ms: 0 },
+      { prompt: "p", timeout_ms: 1.5 },
+      { prompt: "p", timeout_ms: 2_147_483_648 },
+    ];
+    for (const raw of rows) {
+      const r = validateRequest(raw);
+      assert.equal(r.ok, false, JSON.stringify(raw));
+      if (!r.ok) {
+        assert.equal(r.error.error_code, "invalid_request");
+        assert.equal(r.error.hint, ERROR_HINTS.invalid_request);
+        assert.equal(r.error.session_id, null);
+      }
+    }
+  });
+});
+
+describe("parsePiCmd", () => {
+  it("defaults to pi and takes a JSON string array", () => {
+    for (const raw of [undefined, " \t "]) assert.deepEqual(parsePiCmd(raw), { ok: true, cmd: ["pi"] });
+    assert.deepEqual(parsePiCmd('["node","/x.mjs"]'), { ok: true, cmd: ["node", "/x.mjs"] });
+    for (const raw of ["pi --x", "[]", "[1]", '["  "]', '{"a":1}']) {
+      assert.equal(parsePiCmd(raw).ok, false, raw);
+    }
+  });
+});
+
+describe("summarizeToolErrors", () => {
+  it("counts equal failures of one tool", () => {
+    assert.deepEqual(
+      summarizeToolErrors([
+        { tool: "bash", error: "e" },
+        { tool: "read", error: "e" },
+        { tool: "bash", error: "e" },
+      ]),
+      [
+        { tool: "bash", error: "e", count: 2 },
+        { tool: "read", error: "e", count: 1 },
+      ],
+    );
+  });
+});
+
+describe("refusalWarning", () => {
+  it("names the cancelled dialogs", () => {
+    const out = refusalWarning(["Allow bash?", "Pick one"]);
+    assert.match(out, /dialog/i);
+    assert.match(out, /: Allow bash\?, Pick one\./);
+  });
+
+  it("caps the count and each title, and redacts before the cut", () => {
+    const titles = Array.from({ length: 12 }, (_, i) => `t${i}`);
+    assert.match(refusalWarning(titles), /t9 \+2 more/);
+    assert.doesNotMatch(refusalWarning(titles), /t10/);
+    assert.doesNotMatch(refusalWarning(["y".repeat(150)]), /y{101}/);
+    const out = withEnv({ T_API_KEY: "planted-value-1234" }, () =>
+      refusalWarning(["y".repeat(95) + "planted-value-1234"]),
+    );
+    assert.doesNotMatch(out, /plant/);
+  });
+});
+
+describe("turnReport", () => {
+  const tools: ToolCall[] = [
+    { name: "read", arguments: '{"path":"a"}', status: "completed" },
+    { name: "bash", arguments: "x".repeat(150), status: "failed", error: "e".repeat(250) },
+    { name: "edit", arguments: "{}", status: "failed" },
+  ];
+
+  it("reports nothing for a quiet turn, and an empty list when verbose", () => {
+    assert.deepEqual(turnReport({ tools: [], dialogs: [] }, false), {});
+    assert.deepEqual(turnReport({ tools: [], dialogs: [] }, true), { tool_calls: [] });
+  });
+
+  it("lists calls only when verbose, and errors and dialogs always", () => {
+    const tool_errors = [
+      { tool: "bash", error: "e".repeat(200), count: 1 },
+      { tool: "edit", error: "failed", count: 1 },
+    ];
+    assert.deepEqual(turnReport({ tools, dialogs: ["D"] }, false), {
+      tool_errors,
+      warnings: [refusalWarning(["D"])],
+    });
+    assert.deepEqual(turnReport({ tools, dialogs: [] }, true), {
+      tool_calls: [
+        { kind: "read", title: '{"path":"a"}', status: "completed" },
+        { kind: "bash", title: "x".repeat(100), status: "failed" },
+        { kind: "edit", title: "{}", status: "failed" },
+      ],
+      tool_errors,
+    });
+  });
+
+  it("redacts titles and errors before the cut", () => {
+    const key = "planted-value-1234";
+    const out = withEnv({ T_API_KEY: key }, () =>
+      turnReport(
+        { tools: [{ name: "bash", arguments: "a".repeat(95) + key, status: "failed", error: "e".repeat(195) + key }], dialogs: [] },
+        true,
+      ),
+    );
+    assert.doesNotMatch(JSON.stringify(out), /plant/);
+  });
+});
+
+const m = (provider: string, id: string, name: string): LiveModel => ({ provider, id, name });
+const LIVE = [
+  m("strata", "qwen3-max", "Qwen3 Max"),
+  m("strata", "qwen3-max-preview", "Preview"),
+  m("router", "openai/gpt-x", "GPT X"),
+  m("a", "twin", "Twin A"),
+  m("b", "twin", "Twin B"),
+  m("a", "one", "Same Name"),
+  m("b", "two", "Same Name"),
+  m("llama", "lfm", "strata/qwen3-max"),
+];
+
+describe("resolveModel", () => {
+  it("displays a model as provider/id", () => {
+    assert.equal(displayModel(LIVE[2]!), "router/openai/gpt-x");
+  });
+
+  it("finds by provider/id, plain ID, name, then a unique part", () => {
+    const rows: Array<[string, string, string]> = [
+      // Also the exact name of llama/lfm: provider/id comes first.
+      ["strata/qwen3-max", "strata", "qwen3-max"],
+      ["qwen3-max", "strata", "qwen3-max"],
+      ["openai/gpt-x", "router", "openai/gpt-x"],
+      ["router/openai/gpt-x", "router", "openai/gpt-x"],
+      ["Twin B", "b", "twin"],
+      ["PREVIEW", "strata", "qwen3-max-preview"],
+      ["gpt x", "router", "openai/gpt-x"],
+      ["b/twin", "b", "twin"],
+    ];
+    for (const [requested, provider, id] of rows) {
+      assert.deepEqual(resolveModel(requested, LIVE), { ok: true, provider, id }, requested);
+    }
+  });
+
+  it("puts an exact plain ID before an exact name", () => {
+    const live = [m("p", "x", "other"), m("p", "y", "x")];
+    assert.deepEqual(resolveModel("x", live), { ok: true, provider: "p", id: "x" });
+  });
+
+  it("refuses an ambiguous or unknown request and lists the live models", () => {
+    const list = `Live models: ${LIVE.map(displayModel).join(", ")}.`;
+    for (const [requested, ambiguous] of [
+      ["twin", "a/twin, b/twin"],
+      ["Same Name", "a/one, b/two"],
+      ["max", "strata/qwen3-max, strata/qwen3-max-preview, llama/lfm"],
+      ["nothing", null],
+      // The provider prefix does not count for a part.
+      ["router", null],
+    ] as const) {
+      const r = resolveModel(requested, LIVE);
+      assert.ok(!r.ok, requested);
+      assert.ok(r.message.endsWith(list), r.message);
+      if (ambiguous) assert.ok(r.message.includes(`ambiguous: it matches ${ambiguous}.`), r.message);
+      else assert.doesNotMatch(r.message, /ambiguous/);
+    }
+    const none = resolveModel("x", []);
+    assert.ok(!none.ok && none.message.endsWith("Live models: none."));
+  });
+});
+
+describe("resolveThinking", () => {
+  const levels = ["off", "low", "high"];
+
+  it("changes a level only on request", () => {
+    assert.deepEqual(resolveThinking(undefined, levels), { ok: true });
+    assert.deepEqual(resolveThinking("high", levels), { ok: true, level: "high" });
+    assert.deepEqual(resolveThinking("off", levels), { ok: true, level: "off" });
+    assert.deepEqual(resolveThinking("off", ["off"]), { ok: true });
+    assert.deepEqual(resolveThinking(undefined, ["off"]), { ok: true });
+  });
+
+  it("warns for a model without thinking", () => {
+    const r = resolveThinking("high", ["off"]);
+    assert.ok(r.ok);
+    assert.equal(r.level, undefined);
+    assert.match(r.warning ?? "", /thought_level "high" was ignored/);
+  });
+
+  it("refuses an unsupported level and names the supported ones", () => {
+    assert.deepEqual(resolveThinking("max", levels), {
+      ok: false,
+      message: 'thought_level "max" is not supported by the active model. Live values: off, low, high.',
+    });
+  });
+});
+
+describe("buildPrompt", () => {
+  const SEARCH =
+    "If you have a web search or fetch tool, use it to verify current facts and include source URLs. If you have none, say so in your first line.";
+  const SHORT = "Return concise findings unless the prompt asks for full output.";
+  const REFS = "Return concise findings with file:line references unless the prompt asks for full output.";
+  const base = { prompt: "p", taskType: "code", firstTurn: true, digest: false } as const;
+
+  it("joins hints in the first turn only", () => {
+    assert.equal(buildPrompt(base), `p\n\n${REFS}`);
+    assert.equal(buildPrompt({ ...base, taskType: "review" }), `p\n\n${REFS}`);
+    assert.equal(buildPrompt({ ...base, taskType: "search" }), `${SEARCH}\n\np\n\n${SHORT}`);
+    assert.equal(buildPrompt({ ...base, taskType: "search", firstTurn: false }), "p");
+    assert.equal(buildPrompt({ ...base, prompt: "/cmd" }), `/cmd\n\n${REFS}`);
+  });
+
+  it("skips the search hint if the prompt mentions web search", () => {
+    for (const prompt of ["Use web search", "Use web_search"]) {
+      assert.equal(buildPrompt({ ...base, taskType: "search", prompt }), `${prompt}\n\n${SHORT}`);
+    }
+  });
+
+  it("starts with /skill: in every turn that has a skill", () => {
+    assert.equal(
+      buildPrompt({ ...base, taskType: "search", skill: "a:b" }),
+      `/skill:a:b ${SEARCH}\n\np\n\n${SHORT}`,
+    );
+    assert.equal(buildPrompt({ ...base, firstTurn: false, skill: "a:b" }), "/skill:a:b p");
+  });
+
+  it("puts the contracts last, in every turn", () => {
+    const schema = { type: "object" };
+    assert.equal(
+      buildPrompt({ ...base, digest: true, jsonSchema: schema }),
+      appendOutputContract(`p\n\n${REFS}`, true, schema),
+    );
+    assert.equal(
+      buildPrompt({ ...base, firstTurn: false, digest: true }),
+      appendOutputContract("p", true),
+    );
+  });
+});
+
+describe("readSetting", () => {
+  it("prefers a plugin value, and treats empty as not set", () => {
+    const rows: Array<[Record<string, string>, string | undefined]> = [
+      [{ PI_SUBAGENT_CFG_X: " /c ", PI_SUBAGENT_X: "/e" }, "/c"],
+      [{ PI_SUBAGENT_CFG_X: "  ", PI_SUBAGENT_X: " /e " }, "/e"],
+      [{ PI_SUBAGENT_CFG_X: "inherit", PI_SUBAGENT_X: "/e" }, "/e"],
+      [{ PI_SUBAGENT_X: "  " }, undefined],
+      [{}, undefined],
+    ];
+    for (const [env, want] of rows) assert.equal(readSetting("X", env), want, JSON.stringify(env));
+  });
+});
+
+describe("parseCount", () => {
+  it("takes an integer in range, and the fallback without a warning when unset", () => {
+    for (const [raw, value] of [[undefined, 7], ["0", 0], ["10", 10], [" 3 ", 3]] as const) {
+      assert.deepEqual(parseCount(raw, 7, 0, 10), { value }, String(raw));
+    }
+  });
+
+  it("gives the fallback and a warning for anything else", () => {
+    for (const raw of ["abc", "1.5", "-1", "11", "1e1", "0x2"]) {
+      const r = parseCount(raw, 7, 0, 10);
+      assert.equal(r.value, 7, raw);
+      assert.ok(r.warning?.includes(`"${raw}"`), `${raw}: ${r.warning}`);
+      assert.match(r.warning!, /from 0 to 10.*7/);
+    }
+  });
+});
+
+describe("sessionMode", () => {
+  const RO = "read-only";
+  const RW = "read-write";
+  // Each row sets every lower-priority input to the opposite answer.
+  const rows: Array<[Parameters<typeof sessionMode>[0], string]> = [
+    [{ readOnly: true, taskTypeExplicit: "code", storedMode: RW, coldLoad: false }, RO],
+    [{ readOnly: false, taskTypeExplicit: "review", storedMode: RO, coldLoad: true }, RW],
+    [{ taskTypeExplicit: "search", storedMode: RW, coldLoad: false }, RO],
+    [{ taskTypeExplicit: "review", storedMode: RW, coldLoad: false }, RO],
+    [{ taskTypeExplicit: "code", storedMode: RO, coldLoad: true }, RW],
+    [{ storedMode: RO, coldLoad: false }, RO],
+    [{ storedMode: RW, coldLoad: true }, RW],
+    [{ storedMode: null, coldLoad: true }, RO],
+    [{ storedMode: null, coldLoad: false }, RW],
+  ];
+  it("picks the mode by the first matching rule", () => {
+    for (const [input, want] of rows) assert.equal(sessionMode(input), want, JSON.stringify(input));
+  });
+});
+
+describe("piArgs", () => {
+  const head = ["--mode", "rpc", "--exclude-tools"];
+  const readers = ["--tools", "+read,+grep,+find,+ls"];
+  const readOnly = [...head, "mcp__*__pi_run,bash,powershell,edit,write", ...readers];
+  const noShell = [...head, "mcp__*__pi_run,bash,powershell", ...readers];
+
+  it("removes the tools that the mode and deny_exec forbid", () => {
+    assert.deepEqual(piArgs({ mode: "read-write", denyExec: false }), [...head, "mcp__*__pi_run"]);
+    assert.deepEqual(piArgs({ mode: "read-write", denyExec: true }), noShell);
+    assert.deepEqual(piArgs({ mode: "read-only", denyExec: false }), readOnly);
+    assert.deepEqual(piArgs({ mode: "read-only", denyExec: true }), readOnly);
+  });
+
+  it("adds the session and keeps the tool flags", () => {
+    assert.deepEqual(piArgs({ mode: "read-only", denyExec: false, session: "/s/a.jsonl" }), [
+      ...readOnly,
+      "--session",
+      "/s/a.jsonl",
+    ]);
+  });
+});
+
+describe("redactSecrets", () => {
+  it("removes sk- tokens and the values of key variables", () => {
+    const env = {
+      A_KEY: "value-aaaa",
+      B_TOKEN: "value-bbbb",
+      C_SECRET: "value-cccc",
+      D_PASSWORD: "value-dddd",
+      HOME_DIR: "value-eeee",
+    };
+    assert.equal(
+      redactSecrets("value-aaaa value-bbbb value-cccc value-dddd value-eeee sk-PLANTED0000 value-aaaa", env),
+      "[redacted] [redacted] [redacted] [redacted] value-eeee [redacted] [redacted]",
+    );
+  });
+
+  it("leaves a value shorter than 8 characters", () => {
+    assert.equal(redactSecrets("1234567 12345678", { A_KEY: "1234567", B_KEY: "12345678" }), "1234567 [redacted]");
+  });
+
+  it("leaves no rest of a key that contains or overlaps another", () => {
+    const inner = { A_KEY: "middle-part", B_KEY: "head-middle-part-tail" };
+    assert.equal(redactSecrets("<head-middle-part-tail>", inner), "<[redacted]>");
+    const overlap = { A_KEY: "head-shared", B_KEY: "shared-tail" };
+    assert.equal(redactSecrets("<head-shared-tail>", overlap), "<[redacted]>");
+    const sk = { A_KEY: "sk-PLANTED.rest-of-key" };
+    assert.equal(redactSecrets("<sk-PLANTED.rest-of-key>", sk), "<[redacted]>");
+    assert.equal(redactSecrets("<abababababab>", { A_KEY: "abababab" }), "<[redacted]>");
+  });
+
+  it("reads process.env by default", () => {
+    assert.equal(withEnv({ T_API_KEY: "planted-value-1234" }, () => redactSecrets("planted-value-1234")), "[redacted]");
+  });
+});
+
+describe("clip", () => {
+  it("redacts before it cuts", () => {
+    const out = withEnv({ T_API_KEY: "planted-value-1234" }, () => clip("ab planted-value-1234", 8));
+    assert.equal(out, "ab [reda");
+  });
+});
+
+describe("classifyError", () => {
+  it("maps each kind and model status", () => {
+    const retry = "Send the call again.";
+    const server = "Check that the model server runs.";
+    const rows: Array<[Failure["kind"], string, ErrorCode, string?]> = [
+      ["invalid", "x", "invalid_request"],
+      ["session", "x", "invalid_request"],
+      ["no_model", "x", "model_not_found"],
+      ["spawn", "x", "pi_missing"],
+      ["model", "401 bad key", "auth_required"],
+      ["model", "403: forbidden", "auth_required"],
+      ["model", "429 slow down", "quota_exhausted"],
+      ["model", "500 upstream said 401", "protocol_error"],
+      ["model", "4290 tokens", "protocol_error"],
+      ["model", "Connection error.", "protocol_error", server],
+      ["rejected", "401", "protocol_error", retry],
+      ["command", "x", "protocol_error"],
+      ["exit", "Connection error.", "protocol_error"],
+      ["dialog", "x", "protocol_error"],
+      ["too_large", "x", "protocol_error"],
+      ["unsettled", "x", "protocol_error"],
+      ["bad_stop", "429", "protocol_error"],
+    ];
+    for (const [kind, text, error_code, hint] of rows) {
+      assert.deepEqual(
+        classifyError({ kind, text }),
+        { error_code, hint: hint ?? ERROR_HINTS[error_code] },
+        `${kind} ${text}`,
+      );
+    }
+  });
+});
