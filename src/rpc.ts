@@ -1,5 +1,12 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { displayModel, type Failure, type ToolCall } from "./routing.js";
+import {
+  displayModel,
+  resolveModel,
+  resolveThinking,
+  type Failure,
+  type LiveModel,
+  type ToolCall,
+} from "./routing.js";
 
 /** Only tests pass limits. */
 export interface Limits {
@@ -90,10 +97,219 @@ export interface PiProcess {
 }
 
 export function start(cmd: string[], args: string[], cwd: string, limits: Partial<Limits> = {}): PiProcess {
-  return new RpcProcess(cmd, args, cwd, { ...DEFAULT_LIMITS, ...limits });
+  try {
+    return new RpcProcess(cmd, args, cwd, { ...DEFAULT_LIMITS, ...limits });
+  } catch (err) {
+    // spawn emits ENOENT and EACCES, but throws others, such as ENOTDIR.
+    const error = err as NodeJS.ErrnoException;
+    return {
+      pid: undefined,
+      exited: Promise.resolve({ error, code: null, output: "" }),
+      setup: async () => ({ kind: "spawn", text: error.message }),
+      turn: async () => {
+        throw new Error(NO_SETUP);
+      },
+      stop: async () => {},
+    };
+  }
 }
 
+const MAX_RECORD_BYTES = 64 * 1024 * 1024;
+const MAX_REPLY_BYTES = 4 * 1024 * 1024;
+const MAX_OUTPUT_BYTES = 64 * 1024;
+const MAX_TOOL_CALLS = 1000;
+/** Time to read what is left in the pipes after pi exited. */
+const DRAIN_MS = 250;
+const POLL_MS = 100;
+const NO_SETUP = "turn needs a successful setup";
+const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
+const SESSION_ERROR = /(Session found in different project|No session found matching).*/;
+
 type PiRecord = Record<string, unknown>;
+type ModelRef = { provider: string; id: string };
+
+class Failed extends Error {
+  constructor(readonly failure: Failure) {
+    super(failure.text);
+  }
+}
+
+function toFailure(err: unknown): Failure {
+  if (err instanceof Failed) return err.failure;
+  return { kind: "command", text: `Could not use an answer of pi: ${err instanceof Error ? err.message : String(err)}` };
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const listOrNone = (items: string[]): string => (items.length > 0 ? items.join(", ") : "none");
+
+const contentText = (content: unknown): string =>
+  (content as Array<{ type: string; text?: string }>).map((part) => (part.type === "text" ? part.text : "")).join("");
+
+function addUsage(sum: PiRecord, usage: PiRecord): PiRecord {
+  for (const [key, value] of Object.entries(usage)) {
+    if (typeof value === "number") sum[key] = ((sum[key] as number | undefined) ?? 0) + value;
+    else if (value && typeof value === "object") sum[key] = addUsage((sum[key] ?? {}) as PiRecord, value as PiRecord);
+  }
+  return sum;
+}
+
+/** Collects the events of one turn. */
+class Turn {
+  readonly result: TurnResult;
+  /** Rejects when nothing more can be expected from the turn. */
+  readonly failed: Promise<never>;
+  fail!: (failure: Failure) => void;
+  private onSettled: () => void = () => {};
+  private readonly runningTools = new Map<string, ToolCall>();
+  private readonly texts: string[] = [];
+  private textBytes = 0;
+  private partialBytes = 0;
+  private errorMessage = "";
+
+  constructor(
+    sessionId: string,
+    private readonly onProgress?: (info: ProgressInfo) => void,
+  ) {
+    this.failed = new Promise((_, reject) => {
+      this.fail = (failure) => reject(new Failed(failure));
+    });
+    // The turn can fail while nobody waits, for example between two steps.
+    this.failed.catch(() => {});
+    this.result = {
+      end: "settled",
+      aborted: false,
+      handled: false,
+      sessionId,
+      text: "",
+      lastText: "",
+      partial: "",
+      stopReason: null,
+      usage: null,
+      failure: null,
+      tools: [],
+      toolCount: 0,
+      dialogs: [],
+    };
+  }
+
+  nextSettled(): Promise<void> {
+    return new Promise((resolve) => {
+      this.onSettled = resolve;
+    });
+  }
+
+  read(event: PiRecord): void {
+    switch (event.type) {
+      case "agent_settled":
+        return this.onSettled();
+      case "message_start":
+        // A new message after one that failed is pi's retry, so the failed text goes.
+        if ((event.message as PiRecord).role === "assistant") this.setPartial("", null);
+        return;
+      case "message_update":
+        return this.readUpdate(event.assistantMessageEvent as { type: string; delta: string });
+      case "message_end":
+        return this.readMessage(event.message as PiRecord);
+      case "tool_execution_start":
+        return this.startTool(event);
+      case "tool_execution_end":
+        return this.endTool(event);
+    }
+  }
+
+  /** Why a turn that settled by itself has no usable reply. */
+  judge(): Failure | null {
+    const { stopReason, handled } = this.result;
+    switch (stopReason) {
+      case "stop":
+      case "length":
+      case "toolUse":
+        return null;
+      case "error":
+        return { kind: "model", text: this.errorMessage };
+      case null:
+        return handled ? null : { kind: "bad_stop", text: "pi ended the turn without a message of the model." };
+      default:
+        return { kind: "bad_stop", text: `pi ended the turn with the stop reason "${stopReason}".` };
+    }
+  }
+
+  private readUpdate(update: { type: string; delta: string }): void {
+    if (update.type !== "text_delta") return;
+    const bytes = Buffer.byteLength(update.delta);
+    if (!this.fits(this.partialBytes + bytes)) return;
+    this.result.partial += update.delta;
+    this.partialBytes += bytes;
+    this.onProgress?.({
+      message: `Receiving response (${this.textBytes + this.partialBytes} bytes)`,
+      isToolTransition: false,
+    });
+  }
+
+  private readMessage(message: PiRecord): void {
+    if (message.role !== "assistant") return;
+    const text = contentText(message.content);
+    const stopReason = String(message.stopReason);
+    const { result } = this;
+    if (message.usage) result.usage = addUsage(result.usage ?? {}, message.usage as PiRecord);
+    if (!this.fits(Buffer.byteLength(text))) return;
+    this.errorMessage = String(message.errorMessage ?? "The model failed without a message.");
+    if (!["stop", "length", "toolUse"].includes(stopReason)) return this.setPartial(text, stopReason);
+    this.setPartial("", stopReason);
+    this.textBytes += Buffer.byteLength(text);
+    if (text) this.texts.push(text);
+    result.text = this.texts.join("\n\n");
+    result.lastText = text;
+  }
+
+  private setPartial(text: string, stopReason: string | null): void {
+    this.result.partial = text;
+    this.partialBytes = Buffer.byteLength(text);
+    this.result.stopReason = stopReason;
+  }
+
+  private fits(messageBytes: number): boolean {
+    if (this.textBytes + messageBytes <= MAX_REPLY_BYTES) return true;
+    this.fail({ kind: "too_large", text: "The reply is larger than 4 MiB." });
+    return false;
+  }
+
+  private startTool(event: PiRecord): void {
+    const name = String(event.toolName);
+    this.result.toolCount += 1;
+    if (this.result.tools.length < MAX_TOOL_CALLS) {
+      const call: ToolCall = {
+        name,
+        arguments: JSON.stringify(event.args ?? {}),
+        status: "failed",
+        error: "The tool call did not end.",
+      };
+      this.result.tools.push(call);
+      this.runningTools.set(event.toolCallId as string, call);
+    }
+    this.onProgress?.({ message: `${name} (running)`, isToolTransition: true });
+  }
+
+  private endTool(event: PiRecord): void {
+    const status = event.isError ? "failed" : "completed";
+    const call = this.runningTools.get(event.toolCallId as string);
+    this.runningTools.delete(event.toolCallId as string);
+    if (call) {
+      call.status = status;
+      if (event.isError) call.error = contentText((event.result as PiRecord).content) || "The tool gave no error text.";
+      else delete call.error;
+    }
+    this.onProgress?.({ message: `${String(event.toolName)} (${status})`, isToolTransition: true });
+  }
+}
+
+interface Pending {
+  type: string;
+  resolve: (data: PiRecord) => void;
+  reject: (err: Error) => void;
+  timer: NodeJS.Timeout | undefined;
+}
 
 class RpcProcess implements PiProcess {
   readonly pid: number | undefined;
@@ -101,11 +317,20 @@ class RpcProcess implements PiProcess {
   private readonly child: ChildProcessWithoutNullStreams;
   private readonly limits: Limits;
   private lineChunks: Buffer[] = [];
+  private lineBytes = 0;
+  private output: Buffer = Buffer.alloc(0);
   private nextId = 1;
-  private readonly pending = new Map<string, { resolve: (data: PiRecord) => void; reject: (err: Error) => void }>();
-  private onEvent: ((event: PiRecord) => void) | null = null;
-  private failTurn: ((err: Error) => void) | null = null;
+  private readonly pending = new Map<string, Pending>();
+  private current: Turn | null = null;
+  private dialogs: string[] = [];
+  /** Why pi can take no more commands. */
+  private dead: Failure | null = null;
+  private started = false;
   private state: State | null = null;
+  private model: ModelRef | null = null;
+  /** False if pi has no model or replaced the one that the session chose. */
+  private modelUsable = false;
+  private stopping: Promise<void> | null = null;
 
   constructor(cmd: string[], args: string[], cwd: string, limits: Limits) {
     this.limits = limits;
@@ -120,153 +345,333 @@ class RpcProcess implements PiProcess {
       stdio: ["pipe", "pipe", "pipe"],
     });
     this.pid = this.child.pid;
+    this.exited = new Promise((resolve) => {
+      const finish = (error: NodeJS.ErrnoException | null, code: number | null) => {
+        if (this.lineBytes > 0) this.keepOutput(Buffer.concat(this.lineChunks));
+        resolve({ error, code, output: this.outputText() });
+      };
+      this.child.on("error", (error) => {
+        // A failed kill raises this event too, but pi still runs then.
+        if (this.pid === undefined) finish(error, null);
+      });
+      this.child.once("close", (code) => finish(null, code));
+      // `close` waits until every process that inherited the pipes ends, which can be long after pi.
+      this.child.once("exit", (code) => {
+        setTimeout(() => {
+          finish(null, code);
+          this.child.stdout.destroy();
+          this.child.stderr.destroy();
+        }, DRAIN_MS).unref();
+      });
+    });
+    void this.exited.then((exit) => this.die(this.exitFailure(exit)));
     // Writing to a process that just exited raises EPIPE; `exited` reports the exit.
     this.child.stdin.on("error", () => {});
-    // An unread pipe would block pi. T2: keep the last 64 KiB for error messages.
-    this.child.stderr.resume();
+    this.child.stderr.on("data", (chunk: Buffer) => this.keepOutput(chunk));
     this.child.stdout.on("data", (chunk: Buffer) => this.readChunk(chunk));
-    this.exited = new Promise((resolve) => {
-      this.child.once("error", (error) => resolve({ error, code: null, output: "" }));
-      this.child.once("close", (code) => resolve({ error: null, code, output: "" }));
-    });
-    void this.exited.then(({ error, code }) =>
-      this.failAll(new Error(`T2: a pi exit is not mapped yet (${error?.message ?? `code ${code}`})`)),
-    );
   }
 
   async setup(request: Setup): Promise<State | Failure> {
-    if (Object.values(request).some((v) => v !== undefined)) {
-      throw new Error("T2: setup requests are not built yet");
+    try {
+      return await this.applySetup(request);
+    } catch (err) {
+      return toFailure(err);
     }
-    if (this.state) return { ...this.state, warnings: [] };
-    const s = await this.command("get_state");
-    const model = s.model as { provider: string; id: string } | undefined;
-    if (!model || model.provider === "unknown") throw new Error("T2: a missing model is not mapped yet");
-    this.state = {
-      sessionId: s.sessionId as string,
-      sessionFile: (s.sessionFile as string | undefined) ?? null,
-      model: displayModel(model),
-      thinkingLevel: s.thinkingLevel as string,
-      warnings: [],
-    };
-    return this.state;
   }
 
   async turn(
     prompt: string,
     opts: { signal: AbortSignal; onProgress?: (info: ProgressInfo) => void },
   ): Promise<TurnResult> {
-    const { state } = this;
-    if (!state) throw new Error("turn needs a successful setup");
-    const result: TurnResult = {
-      end: "settled",
-      aborted: false,
-      handled: false,
-      sessionId: state.sessionId,
-      text: "",
-      lastText: "",
-      partial: "",
-      stopReason: null,
-      usage: null,
-      failure: null,
-      tools: [],
-      toolCount: 0,
-      dialogs: [],
-    };
-    const onAbort = () => this.failTurn?.(new Error("T2: cancel is not built yet"));
+    if (!this.state) throw new Error(NO_SETUP);
+    const { signal } = opts;
+    const turn = new Turn(this.state.sessionId, opts.onProgress);
+    const { result } = turn;
+    let onAbort = () => {};
+    const aborted = new Promise<void>((resolve) => {
+      onAbort = resolve;
+    });
+    signal.addEventListener("abort", onAbort, { once: true });
+    this.current = turn;
     try {
-      // Listen first: events can arrive before the response to the prompt.
-      const settled = new Promise<void>((resolve, reject) => {
-        this.failTurn = reject;
-        this.onEvent = (event) => {
-          if (event.type === "agent_settled") resolve();
-          else this.readEvent(event, result, opts.onProgress);
-        };
-      });
-      opts.signal.addEventListener("abort", onAbort, { once: true });
-      if (opts.signal.aborted) onAbort();
-      const accepted = this.command("prompt", { message: prompt }).then(({ disposition }) => {
-        if (disposition !== "started") throw new Error(`T2: disposition ${String(disposition)} is not built yet`);
-      });
-      await Promise.all([accepted, settled]);
-      if (result.stopReason === null) throw new Error("T2: a turn without a message is not built yet");
-      return result;
+      // Without a prompt there is nothing to cancel.
+      if (!signal.aborted) {
+        await Promise.race([this.converse(prompt, turn), aborted, turn.failed]);
+        if (signal.aborted) await this.cancel(turn);
+      }
+      if (!signal.aborted) result.failure = turn.judge();
+    } catch (err) {
+      result.failure = toFailure(err);
+      result.end = endOf(result.failure);
     } finally {
-      opts.signal.removeEventListener("abort", onAbort);
-      this.onEvent = null;
-      this.failTurn = null;
+      signal.removeEventListener("abort", onAbort);
+      this.current = null;
     }
+    result.aborted = signal.aborted;
+    result.dialogs = this.dialogs;
+    this.dialogs = [];
+    return result;
   }
 
-  // T2: a second SIGTERM after termMs, SIGKILL after killMs more.
-  async stop(): Promise<void> {
+  stop(): Promise<void> {
+    this.stopping ??= this.terminate();
+    return this.stopping;
+  }
+
+  private async terminate(): Promise<void> {
+    const { termMs, killMs } = this.limits;
+    // The second SIGTERM makes pi skip its orderly shutdown.
+    const second = setTimeout(() => this.child.kill("SIGTERM"), termMs);
+    const last = setTimeout(() => this.child.kill("SIGKILL"), termMs + killMs);
     this.child.kill("SIGTERM");
     await this.exited;
+    clearTimeout(second);
+    clearTimeout(last);
   }
 
-  private readEvent(event: PiRecord, result: TurnResult, onProgress?: (info: ProgressInfo) => void): void {
-    if (event.type === "message_update") {
-      const update = event.assistantMessageEvent as { type: string; delta?: string };
-      if (update.type !== "text_delta") return;
-      result.partial += update.delta;
-      const bytes = Buffer.byteLength(result.partial);
-      onProgress?.({ message: `Receiving response (${bytes} bytes)`, isToolTransition: false });
-      return;
+  private async applySetup({ sessionId, model, thinking, skill }: Setup): Promise<State> {
+    if (this.dead) throw new Failed(this.dead);
+    let state = this.state ?? (await this.readState());
+    if (sessionId !== undefined && sessionId !== state.sessionId) {
+      throw new Failed({
+        kind: "invalid",
+        text: `session_id "${sessionId}" is not a full session ID; pi opened the session "${state.sessionId}".`,
+      });
     }
-    const message = event.message as PiRecord | undefined;
-    if (event.type !== "message_end" || message?.role !== "assistant") return;
-    if (message.stopReason !== "stop" || result.stopReason !== null) {
-      this.failTurn?.(new Error(`T2: only one message that ends with stop is built yet, not ${String(message.stopReason)}`));
-      return;
+    if (!this.started) {
+      this.modelUsable = this.model !== null && (sessionId === undefined || (await this.isChosenModel(this.model)));
+      this.started = true;
     }
-    const content = message.content as Array<{ type: string; text?: string }>;
-    result.text = content.map((part) => (part.type === "text" ? part.text : "")).join("");
-    result.lastText = result.text;
-    result.partial = "";
-    result.stopReason = message.stopReason;
-    result.usage = message.usage as Record<string, unknown>;
+    if (model === undefined && !this.modelUsable) throw new Failed(await this.noModel());
+    if (skill !== undefined) await this.checkSkill(skill);
+
+    const earlier = this.modelUsable && this.model ? { model: this.model, level: state.thinkingLevel } : null;
+    const warnings: string[] = [];
+    let changed = false;
+    if (model !== undefined) {
+      const match = resolveModel(model, await this.liveModels());
+      if (!match.ok) throw new Failed({ kind: "no_model", text: match.message });
+      await this.setModel(match);
+      changed = true;
+    }
+    if (thinking !== undefined) {
+      const { levels } = await this.command("get_available_thinking_levels");
+      const match = resolveThinking(thinking, levels as string[]);
+      if (!match.ok) {
+        // pi stores each change in the session, so a refused call must undo its own.
+        if (changed && earlier) {
+          await this.setModel(earlier.model);
+          await this.command("set_thinking_level", { level: earlier.level });
+        }
+        throw new Failed({ kind: "invalid", text: match.message });
+      }
+      if (match.level !== undefined) {
+        await this.command("set_thinking_level", { level: match.level });
+        changed = true;
+      }
+      if (match.warning !== undefined) warnings.push(match.warning);
+    }
+    // pi can lower the level when the model changes.
+    if (changed) state = await this.readState();
+    this.state = state;
+    return { ...state, warnings };
   }
 
-  private command(type: string, fields: PiRecord = {}): Promise<PiRecord> {
+  private async readState(): Promise<State> {
+    const s = await this.command("get_state");
+    const model = s.model as ModelRef | undefined;
+    this.model = model && model.provider !== "unknown" ? { provider: model.provider, id: model.id } : null;
+    return {
+      sessionId: s.sessionId as string,
+      sessionFile: (s.sessionFile as string | undefined) ?? null,
+      model: this.model ? displayModel(this.model) : "",
+      thinkingLevel: s.thinkingLevel as string,
+      warnings: [],
+    };
+  }
+
+  // If the stored model is gone, pi continues with another one and says so only on stderr.
+  private async isChosenModel(model: ModelRef): Promise<boolean> {
+    const { entries, leafId } = await this.command("get_entries");
+    const byId = new Map((entries as PiRecord[]).map((entry) => [entry.id, entry]));
+    let entry = byId.get(leafId);
+    // The last entry of the file can belong to another branch.
+    while (entry && entry.type !== "model_change") entry = byId.get(entry.parentId);
+    return entry?.provider === model.provider && entry.modelId === model.id;
+  }
+
+  private async liveModels(): Promise<LiveModel[]> {
+    return (await this.command("get_available_models")).models as LiveModel[];
+  }
+
+  private async noModel(): Promise<Failure> {
+    const live = listOrNone((await this.liveModels()).map(displayModel));
+    const cause = this.model
+      ? `The model of this session is not available, and pi would use ${displayModel(this.model)} instead.`
+      : "pi has no model selected.";
+    return { kind: "no_model", text: `${cause} Live models: ${live}.` };
+  }
+
+  private async setModel({ provider, id }: ModelRef): Promise<void> {
+    await this.command("set_model", { provider, modelId: id });
+    this.modelUsable = true;
+  }
+
+  private async checkSkill(skill: string): Promise<void> {
+    const { commands } = await this.command("get_commands");
+    const skills = (commands as Array<{ name: string }>)
+      .filter(({ name }) => name.startsWith("skill:"))
+      .map(({ name }) => name.slice("skill:".length));
+    if (skills.includes(skill)) return;
+    throw new Failed({
+      kind: "invalid",
+      text: `SKILL_NOT_FOUND: pi has no skill "${skill}". Available skills: ${listOrNone(skills)}. pi loads project skills only from a trusted project.`,
+    });
+  }
+
+  private async converse(prompt: string, turn: Turn): Promise<void> {
+    // Listen first: events can arrive before the response to the prompt.
+    let settled = turn.nextSettled();
+    const { disposition } = await this.command("prompt", { message: prompt }, null);
+    if (disposition !== "handled") return settled;
+    turn.result.handled = true;
+    // An extension command can have started a run or a compaction of its own.
+    for (;;) {
+      settled = turn.nextSettled();
+      const s = await this.command("get_state");
+      turn.result.sessionId = s.sessionId as string;
+      if (s.isStreaming) await settled;
+      // Not each kind of compaction reports its end.
+      else if (s.isCompacting) await sleep(POLL_MS);
+      else return;
+    }
+  }
+
+  // pi answers `abort` only when it is idle, after the last event of the turn.
+  private async cancel(turn: Turn): Promise<void> {
+    const timer = setTimeout(
+      () => turn.fail({ kind: "unsettled", text: "pi did not confirm the cancel in time." }),
+      this.limits.settleMs,
+    );
+    const settle = async () => {
+      this.command("clear_queue").catch(() => {});
+      await this.command("abort");
+      // An extension command that still runs does not hold back the answer to `abort`.
+      if ([...this.pending.values()].some(({ type }) => type === "prompt")) {
+        throw new Failed({ kind: "unsettled", text: "A command of an extension still ran after the cancel." });
+      }
+      if (turn.result.handled) turn.result.sessionId = (await this.command("get_state")).sessionId as string;
+    };
+    try {
+      await Promise.race([settle(), turn.failed]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private command(type: string, fields: PiRecord = {}, ms: number | null = this.limits.commandMs): Promise<PiRecord> {
+    if (this.dead) return Promise.reject(new Failed(this.dead));
     const id = `r${this.nextId++}`;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.child.stdin.write(`${JSON.stringify({ id, type, ...fields })}\n`);
+      const onTimeout = () => {
+        this.pending.delete(id);
+        reject(new Failed({ kind: "command", text: `pi did not answer ${type} within ${ms! / 1000} s.` }));
+      };
+      const timer = ms === null ? undefined : setTimeout(onTimeout, ms);
+      this.pending.set(id, { type, resolve, reject, timer });
+      this.send({ id, type, ...fields });
     });
+  }
+
+  private send(record: PiRecord): void {
+    this.child.stdin.write(`${JSON.stringify(record)}\n`);
   }
 
   // Split on LF only: readline also splits on characters that are valid inside JSON strings.
   private readChunk(chunk: Buffer): void {
     let start = 0;
-    for (let end = chunk.indexOf(0x0a); end !== -1; end = chunk.indexOf(0x0a, start)) {
-      const line = Buffer.concat([...this.lineChunks, chunk.subarray(start, end)]).toString("utf8");
-      this.lineChunks = [];
+    while (start < chunk.length && !this.dead) {
+      const lf = chunk.indexOf(0x0a, start);
+      const end = lf === -1 ? chunk.length : lf;
+      this.lineChunks.push(chunk.subarray(start, end));
+      this.lineBytes += end - start;
       start = end + 1;
+      if (this.lineBytes > MAX_RECORD_BYTES) {
+        this.lineChunks = [];
+        this.lineBytes = 0;
+        return this.die({ kind: "too_large", text: "pi sent a record larger than 64 MiB." });
+      }
+      if (lf === -1) return;
+      const line = Buffer.concat(this.lineChunks);
+      this.lineChunks = [];
+      this.lineBytes = 0;
       this.readLine(line);
     }
-    this.lineChunks.push(chunk.subarray(start));
   }
 
-  private readLine(line: string): void {
-    let record: PiRecord;
+  private readLine(line: Buffer): void {
     try {
-      record = JSON.parse(line) as PiRecord;
+      this.readRecord(JSON.parse(line.toString("utf8")) as PiRecord);
     } catch {
-      return this.failAll(new Error("T2: a line that is not JSON is not built yet"));
+      // Extensions can print anything, also JSON that is no record of pi.
+      this.keepOutput(line);
+      this.keepOutput(Buffer.from("\n"));
     }
-    if (record.type === "extension_ui_request") {
-      return this.failAll(new Error("T2: extension dialogs are not built yet"));
-    }
-    if (record.type !== "response") return this.onEvent?.(record);
-    const request = this.pending.get(record.id as string);
-    this.pending.delete(record.id as string);
-    if (record.success) request?.resolve((record.data ?? {}) as PiRecord);
-    else request?.reject(new Error(`T2: a failed command is not mapped yet (${String(record.error)})`));
   }
 
-  private failAll(err: Error): void {
-    this.failTurn?.(err);
-    for (const request of this.pending.values()) request.reject(err);
+  private readRecord(record: PiRecord): void {
+    if (record.type === "extension_ui_request") return this.refuseDialog(record);
+    if (record.type !== "response") return this.current?.read(record);
+    const request = this.pending.get(record.id as string);
+    if (!request) return;
+    this.pending.delete(record.id as string);
+    clearTimeout(request.timer);
+    if (record.success) return request.resolve((record.data ?? {}) as PiRecord);
+    const kind = request.type === "prompt" ? "rejected" : "command";
+    request.reject(new Failed({ kind, text: `pi refused ${request.type}: ${String(record.error)}` }));
+  }
+
+  private refuseDialog({ id, method, title }: PiRecord): void {
+    if (!DIALOG_METHODS.has(method as string)) return;
+    this.dialogs.push(String(title ?? method));
+    this.send({ type: "extension_ui_response", id, cancelled: true });
+  }
+
+  private keepOutput(chunk: Buffer): void {
+    this.output = Buffer.concat([this.output, chunk]);
+    // One byte more than the limit shows that something was cut. The copy frees the rest of a large line.
+    if (this.output.length > MAX_OUTPUT_BYTES) this.output = Buffer.from(this.output.subarray(-MAX_OUTPUT_BYTES - 1));
+  }
+
+  private outputText(): string {
+    const text = this.output.toString("utf8");
+    // Drop the word at the cut: a part of a key would escape the redaction.
+    return (this.output.length > MAX_OUTPUT_BYTES ? text.replace(/^\S*/, "") : text).trim();
+  }
+
+  private exitFailure({ error, code, output }: Exit): Failure {
+    if (error) return { kind: "spawn", text: error.message };
+    const session = this.started ? null : SESSION_ERROR.exec(output);
+    if (session) return { kind: "session", text: session[0] };
+    const how = code === null ? "pi was ended by a signal" : `pi exited with code ${code}`;
+    const text = output ? `${how}: ${output}` : `${how}.`;
+    if (this.started || code !== 0 || this.dialogs.length === 0) return { kind: "exit", text };
+    const titles = this.dialogs.map((title) => `"${title}"`).join(", ");
+    return { kind: "dialog", text: `An extension opened a dialog while pi started: ${titles}. ${text}` };
+  }
+
+  private die(failure: Failure): void {
+    this.dead ??= failure;
+    this.current?.fail(this.dead);
+    for (const { reject, timer } of this.pending.values()) {
+      clearTimeout(timer);
+      reject(new Failed(this.dead));
+    }
     this.pending.clear();
   }
+}
+
+function endOf({ kind }: Failure): TurnResult["end"] {
+  if (kind === "rejected" || kind === "too_large") return kind;
+  return kind === "exit" ? "exited" : "unsettled";
 }
