@@ -414,8 +414,9 @@ code 0 and no message, with or without an answer (tested). The server returns
 * **Server shutdown:** when the MCP client disconnects, or SIGINT, SIGTERM or
   SIGHUP arrives, stop all processes together. Each pi is gone after at most 3.5
   s. If a child of pi still holds its output open, the server waits 0.25 s more
-  for the rest of that output. The MCP SDK's client kills a server about 4 s
-  after it disconnects.
+  for the rest of that output. Then it waits until stdout has taken all results,
+  at most 1 s, and exits. The MCP SDK's client kills a server about 4 s after it
+  disconnects.
 * **Server crash:** the pipe closes. pi then exited within 10 ms, also during a
   shell command, and left no shell (tested).
 * **pi that does not answer:** each command other than the prompt itself has 60
@@ -595,7 +596,7 @@ the size of a result, so a longer list could push out the reply itself.
 | Error codes | `pi_missing` for `qwen_missing`; 403 also gives `auth_required` |
 | Settings | `pi_cmd` for `acp_cmd`; new `idle_processes` and `idle_ms`; no `cancel_grace_ms` |
 | `search` | May have no web tool |
-| `warnings` | Name each cancelled extension dialog instead of refused permissions |
+| `warnings` | Name the first 10 cancelled extension dialogs instead of refused permissions |
 
 ## Alternatives Considered
 
@@ -796,10 +797,11 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
      small letters, and its value has 8 characters or more. Keys stored only in
      pi's `auth.json` are unknown to the server. Text that is cut must be
      redacted before the cut, or a part of a key could stay.
-     So add `clip(text, n)`, which does both, and use it for tool errors, tool
-     titles and dialog titles.
+     So add `clip(text, n, env)`, which does both, and use it for tool errors,
+     tool titles and dialog titles.
    * `readSetting`: sibling rule with the new prefix. An empty value counts as
-     not set. A malformed `pi_cmd` returns `protocol_error`.
+     not set, and so does a placeholder `${user_config.…}` that the host left. A
+     malformed `pi_cmd` returns `protocol_error`.
    * `parseCount(raw, fallback, min, max)`: new, for the two number settings. A
      value that is malformed or out of range gives the default and a warning
      text. The runner writes that text to stderr once.
@@ -859,7 +861,7 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
      and add `PI_SUBAGENT_DEPTH=1`.
    * Start pi in the server's process group, and signal pi only.
    * Sum each number in `usage`, also inside `cost`. `reasoning` is already part
-     of `output`.
+     of `output`. A field that changes its type between messages starts again.
    * Answer each dialog that expects a reply with `cancelled`, also between
      turns. Ignore display-only requests such as `notify`. Titles from the start
      and from between two turns appear in the next `TurnResult`.

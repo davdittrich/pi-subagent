@@ -334,7 +334,7 @@ sets the options, so the environment variable is the only way to set one.
 | Error codes | `pi_missing` in place of `qwen_missing`. A 403 also gives `auth_required`. |
 | Settings | `pi_cmd` in place of `acp_cmd`. New `idle_processes` and `idle_ms`. No `cancel_grace_ms`. |
 | `search` | May have no web tool. |
-| `warnings` | Name each extension dialog that the server cancelled, instead of refused permissions. |
+| `warnings` | Name the first 10 extension dialogs that the server cancelled, instead of refused permissions. |
 
 ## Safety and limits
 
@@ -344,8 +344,8 @@ let a call edit files or run commands.
 - A `code` call runs shell commands and edits files without asking. It can also
   edit files outside `cwd`. `deny_exec` and `read_only` remove pi's built-in
   tools. They do not stop extension or MCP tools.
-- The server cancels each dialog of a pi extension at once and names it in a
-  warning. An extension that asks before a tool call can then refuse that call.
+- The server cancels each dialog of a pi extension at once. A warning names
+  the first 10. An extension that asks before a tool call can then refuse that call.
 - Text in a file that the model reads can steer the model. An extension or an MCP
   tool can write files, also in a read-only session.
 - Shell commands in pi can read the environment of the server, including API
