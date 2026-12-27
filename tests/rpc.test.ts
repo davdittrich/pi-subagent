@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
+import { setTimeout as sleep } from "node:timers/promises";
 import { alive, fakePiCmd, until, withTmpDir } from "./mcp-helper.js";
 import type { Failure } from "../src/routing.js";
 import { start, type Limits, type PiProcess, type ProgressInfo, type State, type TurnResult } from "../src/rpc.js";
@@ -542,6 +543,16 @@ describe("cancel", { concurrency: true }, () => {
       assert.equal(result.end, "settled");
       assert.equal(result.aborted, true);
       assert.equal(result.handled, true);
+    }));
+
+  it("sends pi nothing more once a cancelled compaction has settled", () =>
+    withFake({}, async ({ pi, commands }) => {
+      await setUp(pi);
+      const { result } = await abortedTurn(pi, "[[fake:compact]]", 50);
+      assert.equal(result.end, "settled");
+      const sent = commands().length;
+      await sleep(250);
+      assert.equal(commands().length, sent);
     }));
 
   it("sends no prompt if the signal is already aborted", () =>

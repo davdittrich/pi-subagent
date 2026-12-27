@@ -38767,7 +38767,7 @@ var RpcProcess = class {
       return;
     }
     turn.result.handled = true;
-    for (; ; ) {
+    while (this.current === turn) {
       settled = turn.nextSettled();
       const s = await this.command("get_state");
       this.state = this.adoptState(s);

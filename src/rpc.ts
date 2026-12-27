@@ -580,7 +580,8 @@ class RpcProcess implements PiProcess {
     }
     turn.result.handled = true;
     // An extension command can have started a run or a compaction of its own.
-    for (;;) {
+    // A cancelled turn returns without waiting for this loop.
+    while (this.current === turn) {
       settled = turn.nextSettled();
       const s = await this.command("get_state");
       this.state = this.adoptState(s);
