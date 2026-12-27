@@ -33,6 +33,8 @@
 //   dialog          a notify and a dialog; the reply is the answer to the dialog
 //   tool_fail       the tool "bash" fails twice with the same error, then the reply
 //   leak            FAKE_PI_API_KEY in the reply, across character 200 of a tool error and character 100 of tool arguments
+//   leak_name       FAKE_PI_API_KEY as a nested field name in a JSON reply
+//   leak_usage      FAKE_PI_API_KEY as a nested field name in the usage
 //   touch_file      the session file changes 100 ms after the turn
 //   retry           a message that ends in an error, then the reply
 //   handled_run     handled, but the command starts its own run, which replies after 200 ms
@@ -224,6 +226,8 @@ const RUNS = {
     await tool("t1", { command: `${"a".repeat(84)}${key}` }, `${"e".repeat(196)}${key}`, true);
     await message(`the key is ${key}`);
   },
+  leak_name: () => message(JSON.stringify([{ list: [{ [process.env.FAKE_PI_API_KEY]: 1 }] }])),
+  leak_usage: () => message("fake reply", "stop", { usage: { ...usage(), extra: { [process.env.FAKE_PI_API_KEY]: 1 } } }),
   retry: async () => {
     await message("lost text", "error", { errorMessage: "529 overloaded" });
     await send({ type: "auto_retry_start", attempt: 1, maxAttempts: 3, delayMs: 1, errorMessage: "529 overloaded" });

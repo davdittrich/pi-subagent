@@ -653,7 +653,16 @@ describe("secrets", { concurrency: 4 }, () => {
       assert.equal(result.response, "the key is [redacted]");
       assert.equal(result.tool_errors.length, 1);
       assert.equal(result.tool_calls.length, 1);
-      assertClean(w, result, await w.fails({ prompt: "[[fake:leak]]", json_schema: SCHEMA }, "schema_mismatch"));
+      const named = await w.ok({ prompt: "[[fake:leak_name]]", json_schema: {} });
+      assert.deepEqual(named.structured_output, [{ list: [{ "[redacted]": 1 }] }]);
+      assertClean(w, result, named, await w.fails({ prompt: "[[fake:leak]]", json_schema: SCHEMA }, "schema_mismatch"));
+    }));
+
+  it("keeps a key out of the field names in usage", TEST, () =>
+    withServer({ FAKE_PI_API_KEY: KEY }, async (w) => {
+      const result = await w.ok({ prompt: "[[fake:leak_usage]]" });
+      assert.deepEqual(result.usage.extra, { "[redacted]": 1 });
+      assertClean(w, result);
     }));
 
   it("keeps a key out of error messages, session IDs and the log", TEST, () =>
@@ -671,6 +680,29 @@ describe("secrets", { concurrency: 4 }, () => {
       const error = await fails({ model: "sk-fading-circle sk-0a1b2c3d" }, "model_not_found");
       assert.ok(error.message.includes("sk-fading-circle [redacted]"), error.message);
     }));
+
+  it("leaves every field name of the server alone, also one that a key equals", TEST, async () => {
+    const names = (value: unknown): string[] => {
+      if (Array.isArray(value)) return value.flatMap(names);
+      if (value === null || typeof value !== "object") return [];
+      // The server does not define the names inside these two.
+      return Object.entries(value).flatMap(([name, item]) => [name, ...(["structured_output", "usage"].includes(name) ? [] : names(item))]);
+    };
+    const collect = async (env: Record<string, string>) => {
+      let found: string[] = [];
+      await withServer(env, async (w) => {
+        const good = await w.ok({ prompt: "[[fake:tool_fail]]", verbose: true });
+        const dialog = await w.ok({ prompt: "[[fake:dialog]]", json_schema: { type: "object" } });
+        const bad = await w.fails({ prompt: "[[fake:error]]" }, "protocol_error");
+        found = names([good, dialog, bad, w.log()]);
+      });
+      return found;
+    };
+    const all = await collect({});
+    const long = [...new Set(all)].filter((name) => name.length >= 8);
+    for (const name of ["error_code", "session_id", "tool_calls", "structured_output"]) assert.ok(long.includes(name), name);
+    assert.deepEqual(await collect(Object.fromEntries(long.map((name, i) => [`N${i}_KEY`, name]))), all);
+  });
 
   it("keeps a key out of warnings, the partial text and structured_output", TEST, () =>
     withServer({ A_TOKEN: "Fake question?", b_secret: "partial text", C_KEY: "dialog-1", D_PASSWORD: "cancelled" }, async (w) => {

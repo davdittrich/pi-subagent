@@ -828,8 +828,10 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
      4. After `shutdown()` begins, no pi process starts.
    * Report a failed tool with the first 200 characters of its error text.
    * `redactSecrets` runs on every string of the finished result, after the
-     `json_schema` check, and on each log line. Progress messages name only the
-     tool, so they need no redaction.
+     `json_schema` check, and on each log line. Of the field names, only those
+     inside `structured_output` and `usage` are redacted, at any depth: a model,
+     pi or an extension chooses them. The server defines all others. Progress
+     messages name only the tool, so they need no redaction.
    * Create the record of a new session before its prompt is sent, so that a
      second call on it is refused. Store a changed mode only after `setup`
      succeeds, as the sibling does.
@@ -877,8 +879,9 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
      `split` (a record cut inside a multibyte character), `bad_line`,
      `big_record`, `big_reply`, `dialog`, `tool_fail` (the same tool fails
      twice), `leak` (a key from the environment in the reply, and across the cut
-     in a tool error and in tool arguments), `touch_file` (the session file
-     changes after the turn).
+     in a tool error and in tool arguments), `leak_name` (the key as a nested
+     field name in a JSON reply), `leak_usage` (the same in the usage),
+     `touch_file` (the session file changes after the turn).
 
 8. **`tests/mcp-helper.ts`**: starts `dist/server.cjs` with a real MCP client.
    Adapted from the sibling. It removes API keys and every `PI_SUBAGENT_`

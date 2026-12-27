@@ -383,12 +383,17 @@ function countSetting(name: string, fallback: number, min: number, max: number):
   return value;
 }
 
-/** Redacts every string of a JSON value, also the names of its fields. */
-function redactAll(value: unknown): unknown {
+/** Redacts every string of a JSON value. Of the field names, only those that the server does not define can hold a key. */
+function redactAll(value: unknown, names = false): unknown {
   if (typeof value === "string") return redactSecrets(value);
-  if (Array.isArray(value)) return value.map(redactAll);
+  if (Array.isArray(value)) return value.map((item) => redactAll(item, names));
   if (value === null || typeof value !== "object") return value;
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [redactSecrets(key), redactAll(item)]));
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [
+      names ? redactSecrets(key) : key,
+      redactAll(item, names || key === "structured_output" || key === "usage"),
+    ]),
+  );
 }
 
 function log(event: LogEvent, fields: LogFields = {}): void {

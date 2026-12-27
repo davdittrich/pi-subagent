@@ -37808,11 +37808,16 @@ function countSetting(name, fallback, min, max) {
 `);
   return value;
 }
-function redactAll(value) {
+function redactAll(value, names = false) {
   if (typeof value === "string") return redactSecrets(value);
-  if (Array.isArray(value)) return value.map(redactAll);
+  if (Array.isArray(value)) return value.map((item) => redactAll(item, names));
   if (value === null || typeof value !== "object") return value;
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [redactSecrets(key), redactAll(item)]));
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [
+      names ? redactSecrets(key) : key,
+      redactAll(item, names || key === "structured_output" || key === "usage")
+    ])
+  );
 }
 function log(event, fields = {}) {
   const file2 = readSetting("LOG_FILE");
