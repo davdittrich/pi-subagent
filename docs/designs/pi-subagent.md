@@ -365,7 +365,9 @@ streams. Any other exit during the start, such as a broken extension, gives
 pi also accepts a file path or the first characters of an ID (tested). Two
 callers could then run two pi processes on one session. The server thus accepts
 only pi's documented form: letters, digits, `.`, `_` and `-`, with a letter or
-digit at both ends. Step 3 then compares the full ID.
+digit at both ends. Step 3 then compares the full ID before the prompt is sent.
+The server does not refuse a prefix of a known ID earlier, because `work` is a
+valid ID beside `work-2`. pi alone does not change the file until then (tested).
 
 ### Reading pi's output
 

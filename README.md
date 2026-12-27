@@ -198,8 +198,8 @@ session keeps its directory, so a follow-up can omit `cwd`. Another `cwd` gives
 
 The server accepts only pi's documented session ID form: letters, digits, `.`,
 `_` and `-`, with a letter or digit at both ends. Any other form gives
-`invalid_request`. A file path or a short prefix of an ID is refused too. That
-prevents two pi processes from using one session.
+`invalid_request`. An ID that pi takes for another session, such as a short
+prefix, is refused before the prompt is sent.
 
 After a server restart, the server's records of the session are gone. The server
 then starts `pi --session <id>` in the given `cwd`. pi finds the session only if
