@@ -1,6 +1,7 @@
 // PiProcess against tests/fake-pi.mjs, with short limits. Cases that the installed pi can show are in pi.real.test.ts.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fakePiCmd, withTmpDir } from "./mcp-helper.js";
@@ -238,6 +239,25 @@ describe("setup", { concurrency: true }, () => {
       assert.equal(failure.kind, "invalid");
       assert.match(failure.text, /"abc".*"abc-1"/);
     }));
+
+  // An endless walk would block this process too, so another one runs it.
+  it("ends the walk over entries that name each other as parent", () => {
+    const data = {
+      model: { provider: "p", id: "m" },
+      sessionId: "s",
+      entries: [{ id: "a", parentId: "b" }, { id: "b", parentId: "a" }],
+      leafId: "a",
+      models: [],
+    };
+    const fake = `process.stdin.on("data", (d) => console.log(JSON.stringify({ type: "response", id: JSON.parse(d).id, success: true, data: ${JSON.stringify(data)} })))`;
+    const script = `import { start } from ${JSON.stringify(new URL("../src/rpc.ts", import.meta.url).href)};
+      const pi = start([process.execPath, "-e", ${JSON.stringify(fake)}], [], "/");
+      console.log((await pi.setup({ sessionId: "s" })).text);
+      await pi.stop();`;
+    const args = ["--import", import.meta.resolve("tsx"), "--input-type=module", "-e", script];
+    const { stdout, stderr } = spawnSync(process.execPath, args, { encoding: "utf8", timeout: 5000 });
+    assert.match(stdout, /^The model of this session is not available/, `no answer within 5 s: ${stderr}`);
+  });
 
   it("lists the live models if pi has none selected", () =>
     withFake({ env: { FAKE_PI: "no_model" } }, async ({ pi }) => {

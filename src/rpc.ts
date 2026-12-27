@@ -512,7 +512,11 @@ class RpcProcess implements PiProcess {
     const byId = new Map((entries as PiRecord[]).map((entry) => [entry.id, entry]));
     let entry = byId.get(leafId);
     // The last entry of the file can belong to another branch.
-    while (entry && entry.type !== "model_change") entry = byId.get(entry.parentId);
+    while (entry && entry.type !== "model_change") {
+      // The parents in a damaged file can form a circle.
+      byId.delete(entry.id);
+      entry = byId.get(entry.parentId);
+    }
     return entry?.provider === model.provider && entry.modelId === model.id;
   }
 
