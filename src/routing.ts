@@ -515,14 +515,20 @@ export function sessionMode(a: {
   return a.coldLoad ? "read-only" : "read-write";
 }
 
-/** The flags after the pi command. `session` is a session file path or ID. */
-export function piArgs(a: { mode: SessionMode; denyExec: boolean; session?: string }): string[] {
+/**
+ * The flags after the pi command. `session` is a session file path or ID.
+ * `wasLimited`: the session can have run without some tools. pi stores that, so they must be added again.
+ */
+export function piArgs(a: { mode: SessionMode; denyExec: boolean; session?: string; wasLimited?: boolean }): string[] {
   const readOnly = a.mode === "read-only";
   const excluded = ["mcp__*__pi_run"];
   if (readOnly || a.denyExec) excluded.push("bash", "powershell");
   if (readOnly) excluded.push("edit", "write");
+  const added = readOnly || a.denyExec ? ["+read", "+grep", "+find", "+ls"] : [];
+  if (a.wasLimited && !readOnly) added.push("+edit", "+write");
+  if (a.wasLimited && !readOnly && !a.denyExec) added.push("+bash");
   const args = ["--mode", "rpc", "--exclude-tools", excluded.join(",")];
-  if (readOnly || a.denyExec) args.push("--tools", "+read,+grep,+find,+ls");
+  if (added.length > 0) args.push("--tools", added.join(","));
   if (a.session !== undefined) args.push("--session", a.session);
   return args;
 }
@@ -537,7 +543,10 @@ export function redactSecrets(
   for (const m of text.matchAll(/\bsk-[A-Za-z0-9_-]{6,}/g)) spans.push([m.index, m.index + m[0].length]);
   for (const [name, value] of Object.entries(env)) {
     if (!value || value.length < 8 || !/_(KEY|TOKEN|SECRET|PASSWORD)$/.test(name)) continue;
-    for (let i = text.indexOf(value); i >= 0; i = text.indexOf(value, i + 1)) spans.push([i, i + value.length]);
+    // Tool arguments are JSON text, where a key can be escaped.
+    for (const form of new Set([value, JSON.stringify(value).slice(1, -1)])) {
+      for (let i = text.indexOf(form); i >= 0; i = text.indexOf(form, i + 1)) spans.push([i, i + form.length]);
+    }
   }
   spans.sort((a, b) => a[0] - b[0]);
   let out = "";

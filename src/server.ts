@@ -188,6 +188,8 @@ async function shutdownAndExit(): Promise<void> {
   exiting = true;
   try {
     await runner.shutdown();
+    // The calls that the shutdown ended still have to write their results.
+    await new Promise((resolve) => setImmediate(resolve));
     process.exit(0);
   } catch (err) {
     process.stderr.write(`[pi-subagent] Shutdown error: ${String(err)}\n`);

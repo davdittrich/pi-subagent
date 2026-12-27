@@ -395,6 +395,28 @@ describe("pi_run against the real pi", { skip, concurrency: 4 }, () => {
       }),
     ));
 
+  it("gives a session its tools back when a later call allows them", TEST, () =>
+    inWorld({}, (w) =>
+      connect(w, async (client) => {
+        const offered = async (args: Args) => {
+          const { session_id } = await ok(client, w, { prompt: "[[mock:ok]]", ...args });
+          return { session_id, tools: w.mock.requests.at(-1)!.tools };
+        };
+        for (const limit of [{ deny_exec: true }, { read_only: true }]) {
+          const limited = await offered(limit);
+          assert.ok(!limited.tools.includes("bash"), `${limited.tools}`);
+          const { tools } = await offered({ session_id: limited.session_id, read_only: false });
+          for (const name of ["bash", "edit", "write"]) assert.ok(tools.includes(name), `${JSON.stringify(limit)}: ${tools}`);
+        }
+        // Without a limit, the tools stay those of the user's settings.
+        w.agentFile("settings.json", { defaultProvider: "mock", defaultModel: "mock-model", defaultTools: ["read"] });
+        const { session_id } = await offered({});
+        process.kill(w.starts().at(-1)!.pid);
+        await until("the end of pi", () => !alive(w.starts().at(-1)!.pid));
+        assert.deepEqual((await offered({ session_id })).tools, ["read"]);
+      }),
+    ));
+
   it("sends the user's AGENTS.md and a named skill to the model", TEST, () =>
     inWorld({}, (w) =>
       connect(w, async (client) => {

@@ -1,0 +1,660 @@
+// pi_run through the built server against tests/fake-pi.mjs. Cases that the installed pi can show are in pi.real.test.ts.
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { parseToolJson, withMcpClient, withTmpDir } from "./mcp-helper.js";
+
+type Args = Record<string, unknown>;
+type Result = Record<string, any>;
+type LogLine = { event: string; session_id: string | null; pid: number | null; error_code: string | null };
+
+interface World {
+  dir: string;
+  client: Client;
+  serverPid: number;
+  stderr: () => string;
+  ok: (args: Args) => Promise<Result>;
+  fails: (args: Args, code: string, signal?: AbortSignal) => Promise<Result>;
+  /** One entry per pi process that the server started. */
+  starts: () => Array<{ pid: number; args: string[] }>;
+  /** The types of the commands that one pi process got. */
+  commands: (pid: number) => string[];
+  /** The prompts that all pi processes got. */
+  prompts: () => string[];
+  log: () => LogLine[];
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const records = (file: string): any[] =>
+  fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : [];
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function until(what: string, check: () => boolean, ms = 5000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!check()) {
+    assert.ok(Date.now() < end, `${what} did not happen within ${ms} ms`);
+    await sleep(10);
+  }
+}
+
+async function serve(dir: string, env: Record<string, string>, fn: (w: World) => Promise<void>): Promise<void> {
+  const fakeLog = path.join(dir, "fake.log");
+  const logFile = path.join(dir, "server.log");
+  const fakeEnv = { FAKE_PI_LOG: fakeLog, FAKE_PI_SESSIONS: dir, PI_SUBAGENT_LOG_FILE: logFile };
+  const starts = () => records(fakeLog).filter((r) => r.args);
+  const sent = () => records(fakeLog).filter((r) => r.command);
+  try {
+    await withMcpClient({ ...fakeEnv, ...env }, async (client, transport) => {
+      let stderr = "";
+      transport.stderr!.on("data", (chunk) => (stderr += chunk));
+      const call = async (args: Args, signal?: AbortSignal) => {
+        const res = await client.callTool({ name: "pi_run", arguments: { prompt: "hi", ...args } }, undefined, { signal });
+        const text = (res.content as Array<{ text: string }>)[0]!.text;
+        assert.ok(text.startsWith("{"), `pi_run did not return a result: ${text}`);
+        return { isError: res.isError === true, result: parseToolJson(res) as Result };
+      };
+      await fn({
+        dir,
+        client,
+        serverPid: transport.pid!,
+        stderr: () => stderr,
+        ok: async (args) => {
+          const { isError, result } = await call(args);
+          assert.ok(!isError, JSON.stringify(result));
+          return result;
+        },
+        fails: async (args, code, signal) => {
+          const { isError, result } = await call(args, signal);
+          assert.ok(isError, `expected ${code}: ${JSON.stringify(result)}`);
+          assert.equal(result.error_code, code, JSON.stringify(result));
+          for (const field of ["message", "hint"]) assert.ok(result[field], `no ${field}`);
+          return result;
+        },
+        starts,
+        commands: (pid) => sent().filter((r) => r.pid === pid).map((r) => r.command.type),
+        prompts: () => sent().filter((r) => r.command.type === "prompt").map((r) => r.command.message),
+        log: () => records(logFile),
+      });
+    });
+  } finally {
+    // A failed test must leave no process behind.
+    for (const { pid } of starts()) if (alive(pid)) process.kill(pid, "SIGKILL");
+  }
+}
+
+const withServer = (env: Record<string, string>, fn: (w: World) => Promise<void>): Promise<void> =>
+  withTmpDir("pi-run-", (dir) => serve(dir, env, fn));
+
+const flag = (args: string[], name: string): string | undefined => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+const READ_ONLY = "mcp__*__pi_run,bash,powershell,edit,write";
+const NO_SHELL = "mcp__*__pi_run,bash,powershell";
+const READ_WRITE = "mcp__*__pi_run";
+const excluded = (w: World): Array<string | undefined> => w.starts().map((s) => flag(s.args, "--exclude-tools"));
+const UUID = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/;
+const TEST = { timeout: 30_000 };
+const SCHEMA = { type: "object", properties: { cancelled: { type: "boolean" } }, required: ["cancelled"] };
+
+describe("contract", { concurrency: 4 }, () => {
+  it("lists one tool in less than 3300 bytes", TEST, () =>
+    withServer({}, async ({ client }) => {
+      const { tools } = await client.listTools();
+      assert.deepEqual(tools.map((t) => t.name), ["pi_run"]);
+      const bytes = Buffer.byteLength(JSON.stringify(tools[0]));
+      assert.ok(bytes < 3300, `${bytes} bytes`);
+    }));
+
+  it("sends progress messages for text and tools", TEST, () =>
+    withServer({}, async ({ client }) => {
+      const messages: string[] = [];
+      await client.callTool({ name: "pi_run", arguments: { prompt: "[[fake:tool_fail]]" } }, undefined, {
+        onprogress: (p) => messages.push(p.message!),
+      });
+      assert.deepEqual(messages.slice(0, 4), ["bash (running)", "bash (failed)", "bash (running)", "bash (failed)"]);
+      await client.callTool({ name: "pi_run", arguments: { prompt: "text" } }, undefined, {
+        onprogress: (p) => messages.push(p.message!),
+      });
+      assert.equal(messages.at(-1), "Receiving response (10 bytes)");
+    }));
+
+  it("reports a failed tool once with its count, and tool_calls only with verbose", TEST, () =>
+    withServer({}, async ({ ok }) => {
+      const quiet = await ok({ prompt: "[[fake:tool_fail]]" });
+      assert.deepEqual(quiet.tool_errors, [{ tool: "bash", error: "fake tool error", count: 2 }]);
+      assert.equal(quiet.tool_calls_count, 2);
+      assert.equal(quiet.tool_calls, undefined);
+      const loud = await ok({ prompt: "[[fake:tool_fail]]", verbose: true });
+      assert.deepEqual(loud.tool_calls[0], { kind: "bash", title: '{"command":"false"}', status: "failed" });
+    }));
+
+  it("adds the hints in the first turn only, and the contracts in each turn that asks", TEST, () =>
+    withServer({}, async ({ ok, fails, prompts }) => {
+      const { session_id } = await ok({ prompt: "one" });
+      await ok({ prompt: "two", session_id });
+      await ok({ prompt: "three", session_id, digest: true });
+      await fails({ prompt: "four", session_id, json_schema: SCHEMA }, "schema_mismatch");
+      const [one, two, three, four] = prompts();
+      assert.match(one!, /^one\n\nReturn concise findings/);
+      assert.equal(two, "two");
+      assert.match(three!, /^three\n\n---\nOUTPUT CONTRACT \(digest\)/);
+      assert.match(four!, /^four\n\n---\nOUTPUT CONTRACT \(json\)/);
+    }));
+
+  it("loads the review_skill for a review call only", TEST, () =>
+    withServer({ PI_SUBAGENT_REVIEW_SKILL: "fake-skill" }, async ({ ok, prompts }) => {
+      const { session_id } = await ok({ prompt: "one", task_type: "review" });
+      await ok({ prompt: "two", session_id });
+      assert.match(prompts()[0]!, /^\/skill:fake-skill one/);
+      assert.equal(prompts()[1], "two");
+    }));
+
+  it("never approves project folders for pi", TEST, () =>
+    withServer({}, async ({ ok, starts }) => {
+      await ok({});
+      assert.deepEqual(starts()[0]!.args, ["--mode", "rpc", "--exclude-tools", READ_WRITE]);
+    }));
+});
+
+describe("results", { concurrency: 4 }, () => {
+  it("returns every field of a plain success", TEST, () =>
+    withServer({}, async ({ ok }) => {
+      const { session_id, duration_ms, ...rest } = await ok({});
+      assert.match(session_id, UUID);
+      assert.equal(typeof duration_ms, "number");
+      assert.deepEqual(rest, {
+        model: "fake/model",
+        thought_level: "medium",
+        auth_method: "configured",
+        response: "fake reply",
+        tool_calls_count: 0,
+        usage: {
+          input: 10,
+          output: 5,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 15,
+          cost: { input: 0.25, output: 0.5, cacheRead: 0, cacheWrite: 0, total: 0.75 },
+        },
+        stop_reason: "stop",
+      });
+    }));
+
+  for (const [marker, stopReason, warning] of [
+    ["length", "length", /cut off/],
+    ["tool_use", "toolUse", /\bbash\b/],
+    ["empty", "stop", /no text/],
+    ["handled", "handled", /handled/],
+    ["dialog", "stop", /Fake question\?/],
+  ] as const) {
+    it(`returns ${marker} as a success with a warning`, TEST, () =>
+      withServer({}, async ({ ok }) => {
+        const result = await ok({ prompt: `[[fake:${marker}]]` });
+        assert.equal(result.stop_reason, stopReason);
+        assert.equal(result.warnings.length, 1, JSON.stringify(result.warnings));
+        assert.match(result.warnings[0], warning);
+      }));
+  }
+
+  for (const [marker, message] of [
+    ["aborted", /"aborted"/],
+    ["deferred", /"deferred"/],
+    ["odd", /"mystery"/],
+    ["none", /without a message/],
+  ] as const) {
+    it(`returns ${marker} as a protocol_error that names the reason, and keeps pi`, TEST, () =>
+      withServer({}, async ({ ok, fails, starts }) => {
+        const error = await fails({ prompt: `[[fake:${marker}]]` }, "protocol_error");
+        assert.match(error.message, message);
+        assert.equal(error.partial_response, undefined);
+        await ok({ session_id: error.session_id });
+        assert.equal(starts().length, 1);
+      }));
+  }
+
+  it("returns a model error with the partial text and the usage", TEST, () =>
+    withServer({}, async ({ fails }) => {
+      const error = await fails({ prompt: "[[fake:error]]" }, "protocol_error");
+      assert.equal(error.message, "fake model error");
+      assert.equal(error.partial_response, "fake reply");
+      assert.equal(error.usage.totalTokens, 15);
+      assert.match(error.session_id, UUID);
+    }));
+
+  it("checks the reply against json_schema, also after a cut-off, empty or handled one", TEST, () =>
+    withServer({}, async ({ ok, fails }) => {
+      const good = await ok({ prompt: "[[fake:dialog]]", json_schema: SCHEMA });
+      assert.deepEqual(good.structured_output, { type: "extension_ui_response", id: "dialog-1", cancelled: true });
+      for (const marker of ["length", "empty", "handled"]) {
+        const error = await fails({ prompt: `[[fake:${marker}]]`, json_schema: SCHEMA }, "schema_mismatch");
+        assert.match(error.message, /reply is not JSON/);
+        assert.equal(error.warnings.length, 1);
+      }
+    }));
+});
+
+describe("modes", { concurrency: 4 }, () => {
+  it("keeps a session read-only until a call changes it", TEST, () =>
+    withServer({ PI_SUBAGENT_IDLE_PROCESSES: "0" }, async (w) => {
+      const { session_id } = await w.ok({ task_type: "search" });
+      await w.ok({ session_id });
+      await w.ok({ session_id, model: "other", thought_level: "low" });
+      await w.ok({ session_id, read_only: false });
+      await w.ok({ session_id });
+      assert.deepEqual(excluded(w), [READ_ONLY, READ_ONLY, READ_ONLY, READ_WRITE, READ_WRITE]);
+      assert.equal(flag(w.starts()[1]!.args, "--tools"), "+read,+grep,+find,+ls");
+    }));
+
+  it("runs a session that the server does not know read-only, unless the call says otherwise", TEST, () =>
+    withServer({}, async (w) => {
+      for (const id of ["old-1", "old-2"]) fs.writeFileSync(path.join(w.dir, `${id}.jsonl`), "{}\n");
+      assert.equal((await w.ok({ session_id: "old-1" })).session_id, "old-1");
+      await w.ok({ session_id: "old-1", prompt: "again" });
+      await w.ok({ session_id: "old-2", task_type: "code" });
+      assert.deepEqual(excluded(w), [READ_ONLY, READ_WRITE]);
+      assert.equal(flag(w.starts()[0]!.args, "--session"), "old-1");
+      assert.equal(flag(w.starts()[1]!.args, "--tools"), "+edit,+write,+bash");
+    }));
+
+  it("does not store the mode of a call whose setup fails", TEST, () =>
+    withServer({}, async (w) => {
+      const { session_id } = await w.ok({ read_only: true });
+      const error = await w.fails({ session_id, read_only: false, thought_level: "nope" }, "invalid_request");
+      assert.equal(error.session_id, session_id);
+      await w.ok({ session_id });
+      assert.deepEqual(excluded(w), [READ_ONLY, READ_WRITE, READ_ONLY]);
+    }));
+
+  it("applies deny_exec to one call only", TEST, () =>
+    withServer({}, async (w) => {
+      const { session_id } = await w.ok({ deny_exec: true });
+      await w.ok({ session_id });
+      assert.deepEqual(excluded(w), [NO_SHELL, READ_WRITE]);
+      assert.ok(!alive(w.starts()[0]!.pid));
+    }));
+});
+
+describe("idle pool", { concurrency: 4 }, () => {
+  it("answers a follow-up on the live process without a setup command", TEST, () =>
+    withServer({}, async ({ ok, starts, commands }) => {
+      const { session_id } = await ok({ prompt: "one" });
+      const pid = starts()[0]!.pid;
+      const before = commands(pid).length;
+      await ok({ prompt: "two", session_id });
+      assert.equal(starts().length, 1);
+      assert.deepEqual(commands(pid).slice(before), ["prompt"]);
+      assert.ok(!commands(pid).includes("set_model"));
+      await ok({ prompt: "three", session_id, model: "other" });
+      assert.ok(commands(pid).includes("set_model"));
+    }));
+
+  it("stops the longest idle process when a second one becomes idle, and restarts it with the same flags", TEST, () =>
+    withServer({}, async ({ dir, ok, starts }) => {
+      const a = await ok({ prompt: "a", task_type: "review" });
+      const b = await ok({ prompt: "b" });
+      const [pidA, pidB] = starts().map((s) => s.pid);
+      await until("the stop of the first process", () => !alive(pidA!));
+      assert.ok(alive(pidB!));
+      await ok({ prompt: "b2", session_id: b.session_id });
+      assert.equal(starts().length, 2);
+      await ok({ prompt: "a2", session_id: a.session_id });
+      assert.deepEqual(starts()[2]!.args, [...starts()[0]!.args, "--session", path.join(dir, `${a.session_id}.jsonl`)]);
+    }));
+
+  it("keeps as many idle processes as idle_processes says", TEST, () =>
+    withServer({ PI_SUBAGENT_IDLE_PROCESSES: "2" }, async ({ ok, starts }) => {
+      for (const prompt of ["a", "b", "c"]) await ok({ prompt });
+      const [a, b, c] = starts().map((s) => s.pid);
+      await until("the stop of the first process", () => !alive(a!));
+      assert.ok(alive(b!) && alive(c!));
+    }));
+
+  it("never stops a running process for space, also with idle_processes 0", TEST, () =>
+    withServer({ PI_SUBAGENT_IDLE_PROCESSES: "0" }, async ({ ok, fails, starts }) => {
+      const slow = fails({ prompt: "[[fake:hang]]", timeout_ms: 1500 }, "timeout");
+      await until("the start of pi", () => starts().length === 1);
+      for (const prompt of ["a", "b"]) await ok({ prompt });
+      const [busy, ...idle] = starts().map((s) => s.pid);
+      await until("the stop of the others", () => !idle.some(alive));
+      assert.ok(alive(busy!));
+      assert.equal((await slow).partial_response, "partial text");
+      await until("the stop of the last one", () => !alive(busy!));
+    }));
+
+  it("stops an idle process after idle_ms, not a running one", TEST, () =>
+    withServer({ PI_SUBAGENT_IDLE_MS: "300" }, async ({ ok, fails, starts, log }) => {
+      const { session_id } = await ok({});
+      const pid = starts()[0]!.pid;
+      await fails({ session_id, prompt: "[[fake:hang]]", timeout_ms: 700 }, "timeout");
+      assert.ok(alive(pid));
+      assert.equal(starts().length, 1);
+      await until("the idle stop", () => !alive(pid));
+      await until("its log line", () => log().some((l) => l.event === "stop" && l.pid === pid && l.error_code === null));
+      await ok({ session_id });
+      assert.equal(starts().length, 2);
+    }));
+
+  it("warns once on stderr about a malformed number setting and uses the default", TEST, () =>
+    withServer({ PI_SUBAGENT_IDLE_PROCESSES: "many", PI_SUBAGENT_IDLE_MS: "0" }, async ({ ok, starts, stderr }) => {
+      const { session_id } = await ok({});
+      await ok({ session_id });
+      assert.equal(starts().length, 1);
+      assert.equal(stderr().match(/idle_processes: "many" is not an integer/g)?.length, 1, stderr());
+      assert.equal(stderr().match(/idle_ms: "0" is not an integer/g)?.length, 1, stderr());
+    }));
+
+  it("drops an idle process that ends by itself and restarts the session", TEST, () =>
+    withServer({}, async ({ ok, starts, log }) => {
+      const { session_id } = await ok({});
+      const pid = starts()[0]!.pid;
+      process.kill(pid, "SIGKILL");
+      const stops = () => log().filter((l) => l.event === "stop" && l.pid === pid);
+      await until("the log line of the exit", () => stops().length > 0);
+      assert.equal((await ok({ session_id })).session_id, session_id);
+      assert.equal(starts().length, 2);
+      assert.deepEqual(stops().map((l) => [l.session_id, l.error_code]), [[session_id, "protocol_error"]]);
+    }));
+});
+
+describe("sessions", { concurrency: 4 }, () => {
+  it("reloads a session whose file changed after the turn", TEST, () =>
+    withServer({}, async ({ dir, ok, starts }) => {
+      const { session_id } = await ok({ prompt: "[[fake:touch_file]]" });
+      const file = path.join(dir, `${session_id}.jsonl`);
+      await until("the change of the file", () => fs.readFileSync(file, "utf8").includes("touched"));
+      await ok({ session_id });
+      const [first, second] = starts();
+      assert.ok(second, "the live process was reused");
+      assert.ok(!alive(first!.pid));
+      assert.equal(flag(second.args, "--session"), file);
+    }));
+
+  it("ends the old process before it starts the next one on the same session", TEST, () =>
+    withServer({ FAKE_PI: "ignore_term" }, async ({ ok, starts, log }) => {
+      const { session_id } = await ok({});
+      const before = Date.now();
+      await ok({ session_id, deny_exec: true });
+      assert.ok(Date.now() - before > 3000, "the next process did not wait");
+      const [first, second] = starts().map((s) => s.pid);
+      const at = (event: string, pid: number) => log().findIndex((l) => l.event === event && l.pid === pid);
+      assert.ok(at("stop", first!) >= 0 && at("stop", first!) < at("start", second!), JSON.stringify(log()));
+    }));
+
+  it("refuses a second call on a running session, known or not", TEST, () =>
+    withServer({}, async ({ dir, ok, fails, prompts }) => {
+      fs.writeFileSync(path.join(dir, "old-1.jsonl"), "{}\n");
+      const slow = fails({ session_id: "old-1", prompt: "[[fake:hang]]", timeout_ms: 1000 }, "timeout");
+      const error = await fails({ session_id: "old-1" }, "session_busy");
+      assert.equal(error.session_id, "old-1");
+      await slow;
+      const running = fails({ session_id: "old-1", prompt: "[[fake:hang]]", timeout_ms: 1000 }, "timeout");
+      await until("the second turn", () => prompts().length === 2);
+      await fails({ session_id: "old-1" }, "session_busy");
+      await running;
+      await ok({ session_id: "old-1" });
+      assert.equal(prompts().length, 3);
+    }));
+
+  it("refuses a call on a new session whose first turn runs", TEST, () =>
+    withServer({}, async ({ fails, log }) => {
+      const slow = fails({ prompt: "[[fake:hang]]", timeout_ms: 1000 }, "timeout");
+      await until("the turn", () => log().some((l) => l.event === "turn_start"));
+      const session_id = log().find((l) => l.event === "turn_start")!.session_id;
+      await fails({ session_id }, "session_busy");
+      assert.equal((await slow).session_id, session_id);
+    }));
+
+  it("keeps the directory of a known session", TEST, () =>
+    withServer({}, async ({ dir, ok, fails }) => {
+      const { session_id } = await ok({ cwd: dir });
+      const error = await fails({ session_id, cwd: path.dirname(dir) }, "invalid_request");
+      assert.match(error.message, /cwd/);
+      assert.equal(error.session_id, session_id);
+      await ok({ session_id, cwd: dir });
+      await ok({ session_id });
+    }));
+
+  it("returns the partial text of a crash without a second prompt, and reloads the session", TEST, () =>
+    withServer({}, async ({ ok, fails, starts, prompts }) => {
+      const { session_id } = await ok({ prompt: "one" });
+      const error = await fails({ session_id, prompt: "[[fake:exit]]" }, "protocol_error");
+      assert.match(error.message, /exited with code 1.*fake crash/s);
+      assert.equal(error.partial_response, "partial text");
+      assert.equal(error.session_id, session_id);
+      assert.equal(prompts().length, 2);
+      await ok({ session_id });
+      assert.equal(starts().length, 2);
+    }));
+
+  it("names the session that a command moved pi to, and stops that pi", TEST, () =>
+    withServer({}, async ({ ok, starts }) => {
+      const { session_id } = await ok({ prompt: "one" });
+      const result = await ok({ session_id, prompt: "[[fake:moved]]" });
+      assert.equal(result.stop_reason, "handled");
+      assert.equal(result.session_id, session_id);
+      const named = result.warnings.join("\n").match(UUID)?.[0];
+      assert.ok(named && named !== session_id, JSON.stringify(result.warnings));
+      assert.ok(!alive(starts()[0]!.pid));
+      assert.equal((await ok({ session_id })).session_id, session_id);
+      assert.equal(starts().length, 2);
+    }));
+
+  it("returns no session_id if pi stored no session, and stops that pi", TEST, () =>
+    withServer({ FAKE_PI: "no_file" }, async ({ ok, starts }) => {
+      assert.equal((await ok({})).session_id, null);
+      assert.ok(!alive(starts()[0]!.pid));
+    }));
+
+  it("returns pi's message for an unknown session, and for one whose file is gone", TEST, () =>
+    withServer({}, async ({ dir, ok, fails }) => {
+      const unknown = await fails({ session_id: "nobody" }, "invalid_request");
+      assert.match(unknown.message, /^No session found matching/);
+      assert.equal(unknown.session_id, null);
+      const { session_id } = await ok({});
+      fs.rmSync(path.join(dir, `${session_id}.jsonl`));
+      const gone = await fails({ session_id }, "invalid_request");
+      assert.match(gone.message, /^No session found matching/);
+      assert.equal(gone.session_id, null);
+    }));
+});
+
+describe("cancel and shutdown", { concurrency: 4 }, () => {
+  it("stops pi when the client cancels during its start, and accepts the next call", TEST, () =>
+    withServer({ FAKE_PI: "slow_start" }, async ({ dir, ok, starts, prompts, client, log }) => {
+      fs.writeFileSync(path.join(dir, "old-1.jsonl"), "{}\n");
+      const abort = new AbortController();
+      const call = client.callTool({ name: "pi_run", arguments: { prompt: "one", session_id: "old-1" } }, undefined, { signal: abort.signal });
+      call.catch(() => {});
+      await until("the start of pi", () => starts().length === 1);
+      abort.abort();
+      await assert.rejects(call);
+      await until("the end of pi", () => !alive(starts()[0]!.pid), 1000);
+      await until("the end of the call", () => log().some((l) => l.event === "turn_end" && l.error_code === "cancelled"));
+      await ok({ prompt: "two", session_id: "old-1" });
+      assert.deepEqual(prompts(), ["two"]);
+    }));
+
+  it("returns timeout for a pi that starts too slowly", TEST, () =>
+    withServer({ FAKE_PI: "slow_start" }, async ({ fails, starts }) => {
+      const error = await fails({ timeout_ms: 500 }, "timeout");
+      assert.equal(error.session_id, null);
+      assert.equal(error.partial_response, undefined);
+      assert.ok(!alive(starts()[0]!.pid));
+    }));
+
+  it("logs a cancel by the client and keeps the process", TEST, () =>
+    withServer({}, async ({ client, ok, starts, log, prompts }) => {
+      const { session_id } = await ok({});
+      const abort = new AbortController();
+      const call = client.callTool({ name: "pi_run", arguments: { prompt: "[[fake:hang]]", session_id } }, undefined, { signal: abort.signal });
+      call.catch(() => {});
+      await until("the turn", () => prompts().length === 2);
+      abort.abort();
+      await until("the end of the turn", () => log().filter((l) => l.event === "turn_end").length === 2);
+      assert.deepEqual(log().slice(-3).map((l) => [l.event, l.error_code]), [
+        ["turn_start", null],
+        ["cancel", "cancelled"],
+        ["turn_end", "cancelled"],
+      ]);
+      await ok({ session_id });
+      assert.equal(starts().length, 1);
+    }));
+
+  it("leaves no pi within 4 s of a disconnect, although each ignores SIGTERM", TEST, () =>
+    withServer({ FAKE_PI: "ignore_term" }, async ({ client, ok, starts, prompts }) => {
+      await ok({});
+      client.callTool({ name: "pi_run", arguments: { prompt: "[[fake:hang]]" } }).catch(() => {});
+      await until("the second turn", () => prompts().length === 2);
+      const pids = starts().map((s) => s.pid);
+      assert.ok(pids.length === 2 && pids.every(alive));
+      const closed = client.close();
+      await until("the end of both", () => !pids.some(alive), 4000);
+      await closed;
+    }));
+
+  it("leaves no pi after a disconnect during its start", TEST, () =>
+    withServer({ FAKE_PI: "slow_start,ignore_term" }, async ({ client, starts }) => {
+      client.callTool({ name: "pi_run", arguments: { prompt: "hi" } }).catch(() => {});
+      await until("the start of pi", () => starts().length === 1);
+      const closed = client.close();
+      await until("the end of pi", () => !alive(starts()[0]!.pid), 4000);
+      await closed;
+    }));
+
+  it("starts no pi after the shutdown began", TEST, () =>
+    withServer({ FAKE_PI: "ignore_term" }, async ({ serverPid, ok, fails, starts }) => {
+      const { session_id } = await ok({});
+      // The other flags make the call wait for the end of the first process.
+      const waiting = fails({ session_id, deny_exec: true }, "protocol_error");
+      await sleep(200);
+      process.kill(serverPid, "SIGTERM");
+      assert.match((await waiting).message, /shutting down/);
+      await until("the end of the server", () => !alive(serverPid));
+      assert.equal(starts().length, 1);
+    }));
+
+  it("answers a running call with protocol_error when a signal ends the server", TEST, () =>
+    withServer({}, async ({ serverPid, fails, prompts, starts, log }) => {
+      const running = fails({ prompt: "[[fake:hang]]" }, "protocol_error");
+      await until("the turn", () => prompts().length === 1);
+      process.kill(serverPid, "SIGTERM");
+      assert.match((await running).message, /shutting down/);
+      assert.ok(!alive(starts()[0]!.pid));
+      assert.ok(log().some((l) => l.event === "shutdown"));
+    }));
+});
+
+describe("errors", { concurrency: 4 }, () => {
+  it("rejects bad input and a missing directory before pi starts", TEST, () =>
+    withServer({}, async ({ dir, fails, starts }) => {
+      await fails({ prompt: " " }, "invalid_request");
+      const missing = path.join(dir, "missing");
+      assert.ok((await fails({ cwd: missing }, "invalid_request")).message.includes(missing));
+      const file = path.join(dir, "file");
+      fs.writeFileSync(file, "");
+      await fails({ cwd: file }, "invalid_request");
+      assert.equal(starts().length, 0);
+    }));
+
+  it("rejects a follow-up whose directory is gone", TEST, () =>
+    withServer({ PI_SUBAGENT_IDLE_PROCESSES: "0" }, async ({ dir, ok, fails, starts }) => {
+      const cwd = path.join(dir, "wd");
+      fs.mkdirSync(cwd);
+      const { session_id } = await ok({ cwd });
+      fs.rmdirSync(cwd);
+      await fails({ session_id }, "invalid_request");
+      assert.equal(starts().length, 1);
+    }));
+
+  it("returns invalid_request inside a delegated pi", TEST, () =>
+    withServer({ PI_SUBAGENT_DEPTH: "1" }, async ({ fails, starts }) => {
+      const error = await fails({}, "invalid_request");
+      assert.equal(error.hint, "Do the task yourself. pi_run cannot run inside pi_run.");
+      assert.equal(starts().length, 0);
+    }));
+
+  it("returns pi_missing for a command that does not exist", TEST, () =>
+    withServer({ PI_SUBAGENT_PI_CMD: '["/nonexistent/pi"]' }, async ({ fails }) => {
+      assert.match((await fails({}, "pi_missing")).message, /ENOENT/);
+    }));
+
+  it("returns protocol_error for a malformed pi_cmd", TEST, () =>
+    withServer({ PI_SUBAGENT_PI_CMD: "pi" }, async ({ fails }) => {
+      assert.match((await fails({}, "protocol_error")).message, /PI_CMD/);
+    }));
+
+  it("sends no prompt without a model, and runs once a call names one", TEST, () =>
+    withServer({ FAKE_PI: "no_model" }, async ({ ok, fails, prompts, starts }) => {
+      const error = await fails({}, "model_not_found");
+      assert.match(error.message, /fake\/model, fake\/other/);
+      assert.equal(prompts().length, 0);
+      assert.ok(!alive(starts()[0]!.pid));
+      assert.equal((await ok({ model: "other" })).model, "fake/other");
+    }));
+
+  it("names a dialog that ends pi during its start", TEST, () =>
+    withServer({ FAKE_PI: "start_dialog" }, async ({ fails }) => {
+      assert.match((await fails({}, "protocol_error")).message, /Fake start question\?/);
+    }));
+
+  for (const marker of ["reject", "big_reply", "big_record"]) {
+    it(`returns protocol_error for ${marker}, stops pi and reloads the session`, TEST, () =>
+      withServer({}, async ({ ok, fails, starts }) => {
+        const { session_id } = await ok({});
+        const error = await fails({ session_id, prompt: `[[fake:${marker}]]` }, "protocol_error");
+        assert.equal(error.session_id, session_id);
+        assert.equal(error.partial_response, undefined);
+        assert.ok(!alive(starts()[0]!.pid));
+        await ok({ session_id });
+        assert.equal(starts().length, 2);
+      }));
+  }
+});
+
+describe("secrets", { concurrency: 4 }, () => {
+  const KEY = "QZXJ-9182.secret_value";
+  // No part of the key that a cut could leave.
+  const assertClean = (w: World, ...results: Result[]) => {
+    const text = JSON.stringify(results) + JSON.stringify(w.log()) + w.stderr();
+    assert.ok(!text.includes(KEY.slice(0, 4)), text);
+    assert.match(text, /\[redacted\]/);
+  };
+
+  it("keeps a key out of the reply, tool errors, tool arguments and the log", TEST, () =>
+    withServer({ FAKE_PI_API_KEY: KEY }, async (w) => {
+      const result = await w.ok({ prompt: "[[fake:leak]]", verbose: true });
+      assert.equal(result.response, "the key is [redacted]");
+      assert.equal(result.tool_errors.length, 1);
+      assert.equal(result.tool_calls.length, 1);
+      assertClean(w, result, await w.fails({ prompt: "[[fake:leak]]", json_schema: SCHEMA }, "schema_mismatch"));
+    }));
+
+  it("keeps a key out of error messages, session IDs and the log", TEST, () =>
+    withServer({ FAKE_PI_API_KEY: KEY }, async (w) => {
+      fs.writeFileSync(path.join(w.dir, `${KEY}.jsonl`), "{}\n");
+      const good = await w.ok({ session_id: KEY });
+      const known = await w.fails({ session_id: KEY, thought_level: KEY }, "invalid_request");
+      const cwd = await w.fails({ cwd: `/${KEY}` }, "invalid_request");
+      const input = await w.fails({ json_schema: { type: KEY } }, "invalid_request");
+      assertClean(w, good, known, cwd, input);
+    }));
+
+  it("keeps a key out of warnings, the partial text and structured_output", TEST, () =>
+    withServer({ A_TOKEN: "Fake question?", B_SECRET: "partial text", C_KEY: "dialog-1", D_PASSWORD: "cancelled" }, async (w) => {
+      const result = await w.ok({ prompt: "[[fake:dialog]]", json_schema: { type: "object" } });
+      assert.match(result.warnings[0], /\[redacted\]/);
+      assert.doesNotMatch(result.warnings[0], /Fake question/);
+      assert.deepEqual(result.structured_output, { type: "extension_ui_response", id: "[redacted]", "[redacted]": true });
+      const error = await w.fails({ prompt: "[[fake:hang]]", timeout_ms: 1000 }, "timeout");
+      assert.equal(error.partial_response, "[redacted]");
+    }));
+});

@@ -515,6 +515,14 @@ describe("piArgs", () => {
     assert.deepEqual(piArgs({ mode: "read-only", denyExec: true }), readOnly);
   });
 
+  it("adds the tools that a limited session lost, as far as the call allows them", () => {
+    const tools = (mode: "read-only" | "read-write", denyExec: boolean) =>
+      piArgs({ mode, denyExec, session: "s", wasLimited: true })[5];
+    assert.equal(tools("read-write", false), "+edit,+write,+bash");
+    assert.equal(tools("read-write", true), "+read,+grep,+find,+ls,+edit,+write");
+    assert.equal(tools("read-only", false), "+read,+grep,+find,+ls");
+  });
+
   it("adds the session and keeps the tool flags", () => {
     assert.deepEqual(piArgs({ mode: "read-only", denyExec: false, session: "/s/a.jsonl" }), [
       ...readOnly,
@@ -525,6 +533,11 @@ describe("piArgs", () => {
 });
 
 describe("redactSecrets", () => {
+  it("removes a key that JSON escapes", () => {
+    const env = { A_KEY: 'quote"and\\slash' };
+    assert.equal(redactSecrets(JSON.stringify({ command: `use ${env.A_KEY} now` }), env), '{"command":"use [redacted] now"}');
+  });
+
   it("removes sk- tokens and the values of key variables", () => {
     const env = {
       A_KEY: "value-aaaa",
