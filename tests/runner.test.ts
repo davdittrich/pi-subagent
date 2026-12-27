@@ -530,14 +530,14 @@ describe("cancel and shutdown", { concurrency: 4 }, () => {
     }));
 
   it("starts no pi after the shutdown began", TEST, () =>
-    withServer({ FAKE_PI: "ignore_term" }, async ({ client, serverPid, ok, starts }) => {
+    withServer({ FAKE_PI: "ignore_term" }, async ({ serverPid, ok, fails, starts }) => {
       const { session_id } = await ok({});
       // The other flags make the call wait for the end of the first process.
-      client.callTool({ name: "pi_run", arguments: { prompt: "hi", session_id, deny_exec: true } }).catch(() => {});
+      const waiting = fails({ session_id, deny_exec: true }, "protocol_error");
       await sleep(200);
-      const closed = client.close();
+      process.kill(serverPid, "SIGTERM");
+      assert.match((await waiting).message, /shutting down/);
       await until("the end of the server", () => !alive(serverPid));
-      await closed;
       assert.equal(starts().length, 1);
     }));
 
