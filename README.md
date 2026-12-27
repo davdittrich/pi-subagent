@@ -364,18 +364,12 @@ let a call edit files or run commands.
   if the value has 8 or more characters.
 - A variable that is no secret but has such a name, for example
   `SORT_KEY=created_at`, also has its value removed from results.
-- A turn without `timeout_ms` can hang. Set `timeout_ms` on every call.
 - A longer loop, such as pi to Codex to `pi_run`, stops only when the program in
   the middle passes `PI_SUBAGENT_DEPTH` on. The Codex entry in this README does
   that. Other programs must do it too.
-- Many parallel calls start many pi processes. Only idle processes are limited.
-- Each open client window can keep one idle pi process. `idle_processes: 0`
-  avoids it.
 - With a paid cloud model, pi's cache warming on an idle process costs money that
   `usage` does not show. Set pi's own `cacheWarming` setting to `"off"` to stop
   it.
-- Two programs that write to one session file: the size and time check covers
-  only part of this case.
 - A shell can survive a SIGKILL of pi, because pi's shells run outside its process
   group. This needs a pi that does not end after two SIGTERM signals. No way to
   reach such a shell was tested.
