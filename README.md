@@ -158,7 +158,8 @@ The rows apply from the top, and the first match wins.
 - Shell commands in a read-write session run without asking. A `code` call can
   edit files outside `cwd`. There is no `allow_exec` setting.
 - Changing between read-only and read-write, or changing `deny_exec`, restarts pi.
-  The restart loses the prompt cache, so pi reads the whole conversation again.
+  The restart loses the prompt cache, so the model server reads the whole
+  conversation again.
 
 ## Models
 
@@ -172,8 +173,9 @@ thinking reports `off`. Without `thought_level`, pi's own default applies.
 
 ## Sessions
 
-Each session returns a `session_id`. Pass it to continue the session. A
-follow-up must use the same `cwd` as the session.
+Each session returns a `session_id`. Pass it to continue the session. The
+session keeps its directory, so a follow-up can omit `cwd`. Another `cwd` gives
+`invalid_request`.
 
 The server accepts only pi's documented session ID form: letters, digits, `.`,
 `_` and `-`, with a letter or digit at both ends. Any other form gives
@@ -271,8 +273,6 @@ sets the options, so the environment variable is the only way to set one.
 | `review_skill` | `PI_SUBAGENT_REVIEW_SKILL` | none | Skill for `review` calls that name none. It applies only to a call with `task_type: review`, not to later turns. |
 | `log_file` | `PI_SUBAGENT_LOG_FILE` | none | JSON-lines log of starts, stops, durations and error codes. It never holds prompts. |
 
-A wrapper script for `pi_cmd` must use `exec`, so that signals reach pi.
-
 ## Differences from qwen_run
 
 | Item | `pi_run` |
@@ -322,9 +322,11 @@ let a call edit files or run commands.
   the middle passes `PI_SUBAGENT_DEPTH` on. The Codex entry in this README does
   that. Other programs must do it too.
 - Many parallel calls start many pi processes. Only idle processes are limited.
-- Each open client window keeps one idle pi process. `idle_processes: 0` avoids it.
+- Each open client window can keep one idle pi process. `idle_processes: 0`
+  avoids it.
 - With a paid cloud model, pi's cache warming on an idle process costs money that
-  `usage` does not show. Set pi's own `cacheWarming` setting to `"off"` to stop it.
+  `usage` does not show. Set pi's own `cacheWarming` setting to `"off"` to stop
+  it.
 - Two programs that write to one session file: the size and time check covers
   only part of this case.
 - A shell can survive a SIGKILL of pi, because pi's shells run outside its process
