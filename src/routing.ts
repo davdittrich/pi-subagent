@@ -180,9 +180,15 @@ const MAX_TOOL_ERRORS = 20;
 // `$schema` names the dialect. The default is 2020-12, as in MCP. It refuses a list of schemas in `items`, which only
 // the older drafts have, so a schema that names no dialect is then read as 2019-09.
 function compileSchema(schema: Record<string, unknown>): NonNullable<ValidatedRequest["json"]>["validate"] {
+  const { $schema, ...rest } = schema;
+  const dialect = String($schema);
+  // A draft-04 or draft-06 schema can be invalid in draft-07, and nobody knows the rules of an unknown dialect.
+  const check = $schema === undefined || /draft-07|2019-09|2020-12/.test(dialect);
   const compile = (Dialect: typeof Ajv | typeof Ajv2019 | typeof Ajv2020) => {
     const ajv = new Dialect({ strict: false, validateSchema: false, allErrors: true });
     ajvFormats.default(ajv);
+    // Ajv looks $schema up by its exact text and would refuse https or a missing #.
+    if (check && !ajv.validateSchema(rest)) throw new Error(ajv.errorsText());
     const matches = ajv.compile(schema);
     // Such a check returns a promise: each reply would pass, and a rejection would end the server.
     if ("$async" in matches) throw new Error("$async is not supported");
@@ -198,13 +204,12 @@ function compileSchema(schema: Record<string, unknown>): NonNullable<ValidatedRe
       }
     };
   };
-  const dialect = String(schema.$schema);
   if (/draft-0[467]/.test(dialect)) return compile(Ajv);
   if (dialect.includes("2019-09")) return compile(Ajv2019);
   try {
     return compile(Ajv2020);
   } catch (e) {
-    if (schema.$schema !== undefined) throw e;
+    if ($schema !== undefined) throw e;
     return compile(Ajv2019);
   }
 }

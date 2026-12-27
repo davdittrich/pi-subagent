@@ -38031,9 +38031,13 @@ function checkJsonReply(text, validate2) {
 var MAX_PROBLEMS = 10;
 var MAX_TOOL_ERRORS = 20;
 function compileSchema(schema) {
+  const { $schema, ...rest } = schema;
+  const dialect = String($schema);
+  const check2 = $schema === void 0 || /draft-07|2019-09|2020-12/.test(dialect);
   const compile2 = (Dialect) => {
     const ajv = new Dialect({ strict: false, validateSchema: false, allErrors: true });
     import_ajv_formats2.default.default(ajv);
+    if (check2 && !ajv.validateSchema(rest)) throw new Error(ajv.errorsText());
     const matches = ajv.compile(schema);
     if ("$async" in matches) throw new Error("$async is not supported");
     return (input2) => {
@@ -38047,13 +38051,12 @@ function compileSchema(schema) {
       }
     };
   };
-  const dialect = String(schema.$schema);
   if (/draft-0[467]/.test(dialect)) return compile2(import_ajv2.Ajv);
   if (dialect.includes("2019-09")) return compile2(import__.Ajv2019);
   try {
     return compile2(import__2.Ajv2020);
   } catch (e) {
-    if (schema.$schema !== void 0) throw e;
+    if ($schema !== void 0) throw e;
     return compile2(import__.Ajv2019);
   }
 }

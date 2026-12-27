@@ -140,6 +140,11 @@ describe("checkJsonReply", () => {
     ["draft-07 dependencies", { $schema: DRAFT_7, dependencies: { a: ["b"] } }, '{"a":1,"b":1}', '{"a":1}'],
     ["draft-07 contains, which knows no minContains", { $schema: DRAFT_7, contains: { type: "string" }, minContains: 0 }, '["a"]', "[1]"],
     ["2019-09 list in items and dependentRequired", { properties: { t: { items: [{ type: "string" }] } }, dependentRequired: { t: ["u"] } }, '{"t":["a"],"u":1}', '{"t":["a"]}'],
+    ["draft-04, where examples can be an object", { $schema: "http://json-schema.org/draft-04/schema#", type: "string", examples: {} }, '"a"', "1"],
+    ["draft-06, where $comment can be an object", { $schema: "http://json-schema.org/draft-06/schema#", type: "string", $comment: {} }, '"a"', "1"],
+    ["draft-07 with https and without #", { $schema: "https://json-schema.org/draft-07/schema", items: [{ type: "string" }] }, '["a"]', "[1]"],
+    ["an unknown $schema as 2020-12, unchecked", { $schema: "https://example.com/s", title: 1, prefixItems: [{ type: "string" }] }, '["a"]', "[1]"],
+    ["a $ref that is no URI", { $ref: "#/$defs/B[int]", $defs: { "B[int]": { type: "integer" } } }, "1", '"a"'],
     ["format", { type: "string", format: "email" }, '"a@b.co"', '"a"'],
   ];
   for (const [name, json_schema, good, bad] of rows) {
@@ -232,6 +237,11 @@ describe("validateRequest", () => {
       { prompt: "p", json_schema: { $async: true, type: "string" } },
       { prompt: "p", json_schema: { $schema: "https://json-schema.org/draft/2020-12/schema", items: [{ type: "string" }] } },
       { prompt: "p", json_schema: { required: "a" } },
+      { prompt: "p", json_schema: { minLength: -1 } },
+      { prompt: "p", json_schema: { items: [{ minLength: -1 }] } },
+      ...["http://json-schema.org/draft-07/schema#", "https://json-schema.org/draft/2019-09/schema", "https://json-schema.org/draft/2020-12/schema"].map(
+        ($schema) => ({ prompt: "p", json_schema: { $schema, properties: { a: { minLength: -1 } } } }),
+      ),
       { prompt: "p", timeout_ms: 0 },
       { prompt: "p", timeout_ms: 1.5 },
       { prompt: "p", timeout_ms: 2_147_483_648 },
