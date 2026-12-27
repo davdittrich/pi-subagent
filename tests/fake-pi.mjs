@@ -205,6 +205,7 @@ const RUNS = {
     await message("fake reply");
   },
   none: async () => {},
+  text_content: () => endMessage("", "stop", { content: "fake reply" }),
   empty: () => message(""),
   ignore_abort: streamUntilAbort,
   hang: streamUntilAbort,

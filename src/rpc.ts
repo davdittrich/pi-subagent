@@ -150,8 +150,11 @@ function toFailure(err: unknown): Failure {
 /** What pi sends while the reply does not grow, and how the progress names it. */
 const SILENT_DELTAS: Record<string, string> = { thinking_delta: "Thinking", toolcall_delta: "Writing a tool call" };
 
+/** An extension can make the content of a message a string. */
 const contentText = (content: unknown): string =>
-  (content as Array<{ type: string; text?: string }>).map((part) => (part.type === "text" ? part.text : "")).join("");
+  typeof content === "string"
+    ? content
+    : (content as Array<{ type: string; text?: string }>).map((part) => (part.type === "text" ? part.text : "")).join("");
 
 function addUsage(sum: PiRecord, usage: PiRecord): PiRecord {
   for (const [key, value] of Object.entries(usage)) {

@@ -38398,7 +38398,7 @@ function toFailure(err) {
   return { kind: "command", text: `Could not use an answer of pi: ${err instanceof Error ? err.message : String(err)}` };
 }
 var SILENT_DELTAS = { thinking_delta: "Thinking", toolcall_delta: "Writing a tool call" };
-var contentText = (content) => content.map((part) => part.type === "text" ? part.text : "").join("");
+var contentText = (content) => typeof content === "string" ? content : content.map((part) => part.type === "text" ? part.text : "").join("");
 function addUsage(sum, usage) {
   for (const [key, value] of Object.entries(usage)) {
     const old = Object.hasOwn(sum, key) ? sum[key] : void 0;

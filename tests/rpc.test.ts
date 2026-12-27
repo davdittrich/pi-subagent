@@ -363,6 +363,10 @@ describe("turn", { concurrency: true }, () => {
     });
   }
 
+  it("reads content that is text instead of a list", async () => {
+    assert.equal((await oneTurn("[[fake:text_content]]")).text, "fake reply");
+  });
+
   it("reports a tool that ends the run", async () => {
     const result = await oneTurn("[[fake:tool_use]]");
     assert.equal(result.failure, null);
