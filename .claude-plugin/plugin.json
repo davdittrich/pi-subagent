@@ -39,7 +39,7 @@
     "pi_cmd": {
       "type": "string",
       "title": "pi command override",
-      "description": "JSON array: the command that starts pi; the server adds its flags. A wrapper script must use exec. Empty or inherit: use PI_SUBAGENT_PI_CMD, else [\"pi\"].",
+      "description": "JSON array: the command that starts pi; the server adds its flags. The command must be able to read the server's directory. A wrapper script must use exec. Empty or inherit: use PI_SUBAGENT_PI_CMD, else [\"pi\"].",
       "default": ""
     },
     "idle_processes": {
