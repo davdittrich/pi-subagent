@@ -274,9 +274,9 @@ describe("setup", { concurrency: true }, () => {
     }));
 
   it("reports an answer without the expected data as a value", async () => {
-    const script = 'process.stdin.once("data", (d) => console.log(JSON.stringify({ type: "response", id: JSON.parse(d).id, success: true, data: { model: { provider: "p", id: "m" }, sessionId: "s" } })))';
-    // get_entries gets no answer that can be used, because the script answers once more with the same data.
-    const pi = start([process.execPath, "-e", script.replace("once", "on")], [], "/");
+    const script = 'process.stdin.on("data", (d) => console.log(JSON.stringify({ type: "response", id: JSON.parse(d).id, success: true, data: { model: { provider: "p", id: "m" }, sessionId: "s" } })))';
+    // The script answers get_entries with the data of get_state, which has no entries.
+    const pi = start([process.execPath, "-e", script], [], "/");
     const failure = await pi.setup({ sessionId: "s" });
     assert.ok("kind" in failure);
     assert.equal(failure.kind, "command");
