@@ -38773,11 +38773,13 @@ var RpcProcess = class {
   }
   async checkSkill(skill) {
     const { commands } = await this.command("get_commands");
-    const skills = commands.filter(({ name, source }) => source === "skill" && name.startsWith("skill:") && !name.includes(" ")).map(({ name }) => name.slice("skill:".length));
+    const all = commands;
+    const hidden = new Set(all.filter(({ source }) => source === "extension").map(({ name }) => name));
+    const skills = all.filter(({ name, source }) => source === "skill" && name.startsWith("skill:") && !name.includes(" ") && !hidden.has(name)).map(({ name }) => name.slice("skill:".length));
     if (skills.includes(skill)) return;
     throw new Failed({
       kind: "invalid",
-      text: `SKILL_NOT_FOUND: pi has no skill "${skill}". Available skills: ${skills.join(", ") || "none"}. pi loads project skills only from a trusted project.`
+      text: `SKILL_NOT_FOUND: pi cannot load a skill "${skill}". Available skills: ${skills.join(", ") || "none"}. pi loads project skills only from a trusted project.`
     });
   }
   async converse(prompt, turn) {

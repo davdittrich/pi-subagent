@@ -279,6 +279,12 @@ describe("setup", { concurrency: true }, () => {
     assert.match(stdout, /^The model of this session is not available/, `no answer within 5 s: ${stderr}`);
   });
 
+  it("refuses a skill that an extension command hides, and does not list it", () =>
+    withFake({}, async ({ pi }) => {
+      const failure = await pi.setup({ skill: "demo" });
+      assert.match("text" in failure ? failure.text : "", /^SKILL_NOT_FOUND: .*"demo"\. Available skills: fake-skill, c\+\+\. /);
+    }));
+
   it("lists the live models if pi has none selected", () =>
     withFake({ env: { FAKE_PI: "no_model" } }, async ({ pi }) => {
       assert.deepEqual(await pi.setup({}), {

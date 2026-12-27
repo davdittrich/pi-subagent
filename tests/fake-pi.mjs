@@ -87,6 +87,7 @@ const SETUP_COMMANDS = {
       { name: "skill:fake-skill", source: "skill" },
       { name: "skill:c++", source: "skill" },
       { name: "skill:two words", source: "skill" },
+      { name: "skill:demo", source: "skill" },
       { name: "skill:demo", source: "extension" },
     ],
   }),

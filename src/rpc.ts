@@ -575,14 +575,17 @@ class RpcProcess implements PiProcess {
 
   private async checkSkill(skill: string): Promise<void> {
     const { commands } = await this.command("get_commands");
-    const skills = (commands as Array<{ name: string; source: string }>)
+    const all = commands as Array<{ name: string; source: string }>;
+    // pi runs an extension command before it looks for a skill of the same name.
+    const hidden = new Set(all.filter(({ source }) => source === "extension").map(({ name }) => name));
+    const skills = all
       // pi ends the name in /skill: at the first space, so it cannot load a name with one.
-      .filter(({ name, source }) => source === "skill" && name.startsWith("skill:") && !name.includes(" "))
+      .filter(({ name, source }) => source === "skill" && name.startsWith("skill:") && !name.includes(" ") && !hidden.has(name))
       .map(({ name }) => name.slice("skill:".length));
     if (skills.includes(skill)) return;
     throw new Failed({
       kind: "invalid",
-      text: `SKILL_NOT_FOUND: pi has no skill "${skill}". Available skills: ${skills.join(", ") || "none"}. pi loads project skills only from a trusted project.`,
+      text: `SKILL_NOT_FOUND: pi cannot load a skill "${skill}". Available skills: ${skills.join(", ") || "none"}. pi loads project skills only from a trusted project.`,
     });
   }
 

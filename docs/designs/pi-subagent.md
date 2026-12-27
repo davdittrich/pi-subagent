@@ -326,9 +326,10 @@ The siblings ask the model to find and read a skill. pi can load one directly,
 so the plugin does not depend on a small model to follow that request.
 
 1. If a skill is requested, call `get_commands`.
-2. If `skill:<name>` is listed, start the prompt with `/skill:<name>`. pi then
-   inserts the full skill text (tested). A skill is listed also if pi's
-   `enableSkillCommands` is off (tested).
+2. If `skill:<name>` is listed as a skill, start the prompt with
+   `/skill:<name>`. pi then inserts the full skill text (tested). A skill is
+   listed also if pi's `enableSkillCommands` is off (tested). It does not count
+   if an extension command has the same name, because pi would run that command.
 3. If not, return `invalid_request` before the model or level changes. The
    message starts with `SKILL_NOT_FOUND`, names the available skills, and says
    that pi loads project skills only from a trusted project. No model call

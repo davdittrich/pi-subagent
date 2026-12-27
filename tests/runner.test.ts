@@ -147,7 +147,7 @@ describe("contract", { concurrency: 4 }, () => {
   it("refuses a skill or review_skill that pi cannot load, and leaves other calls alone", TEST, async () => {
     for (const setting of ["/fake-skill", "two words", "demo"]) {
       await withServer({ PI_SUBAGENT_REVIEW_SKILL: setting }, async ({ ok, fails, prompts }) => {
-        const start = `SKILL_NOT_FOUND: pi has no skill "${setting}". Available skills: fake-skill, c++.`;
+        const start = `SKILL_NOT_FOUND: pi cannot load a skill "${setting}". Available skills: fake-skill, c++.`;
         for (const args of [{ task_type: "review" }, { skill: setting }]) {
           const error = await fails(args, "invalid_request");
           assert.ok(error.message.startsWith(start), error.message);
