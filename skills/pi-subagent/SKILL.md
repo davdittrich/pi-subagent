@@ -81,7 +81,8 @@ Local models are slow and need narrow tasks. Every call should:
 - `session_busy`: a second call on a running session.
 - `quota_exhausted`: a model error starts with 429, after pi's own retries.
 - `timeout`: `timeout_ms` was reached.
-- `schema_mismatch`: the reply fails `json_schema`.
+- `schema_mismatch`: the reply fails `json_schema`, or its check takes longer than
+  1 second.
 - `protocol_error`: cancel by the client, server shutdown, malformed `pi_cmd`,
   or another failure such as an unreachable model server or a pi exit.
 

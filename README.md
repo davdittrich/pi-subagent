@@ -274,7 +274,7 @@ The codes are those of qwen-subagent, with `pi_missing` in place of `qwen_missin
 | A second call on a running session | `session_busy` |
 | A model error that starts with 429, after pi's own retries | `quota_exhausted` |
 | `timeout_ms` reached | `timeout` |
-| The reply fails `json_schema` | `schema_mismatch`, with the first 10 problems |
+| The reply fails `json_schema`, or its check takes longer than 1 second | `schema_mismatch`, with the first 10 problems |
 | A cancel by the client, a server shutdown, or a malformed `pi_cmd` | `protocol_error` |
 | The model server is unreachable, pi rejects the prompt, pi exits, a record or reply is too large, or another failure | `protocol_error` |
 

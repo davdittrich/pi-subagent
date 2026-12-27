@@ -252,6 +252,16 @@ describe("results", { concurrency: 4 }, () => {
       assert.deepEqual(JSON.parse(endless.partial_response), good.structured_output);
     }));
 
+  it("stops a json_schema check that takes too long, and answers the next call", TEST, () =>
+    withServer({}, async ({ ok, fails }) => {
+      // The reply of the dialog has the type "extension_ui_response", which lacks only the last character.
+      const slow = { properties: { type: { pattern: "^(\\w+|\\w+)+!$" } } };
+      const error = await fails({ prompt: "[[fake:dialog]]", json_schema: slow }, "schema_mismatch");
+      assert.match(error.message, /^json_schema could not be checked: .*timed out/);
+      assert.equal(JSON.parse(error.partial_response).cancelled, true);
+      await ok({ session_id: error.session_id, prompt: "[[fake:dialog]]", json_schema: SCHEMA });
+    }));
+
   it("refuses a reply with a number that JSON cannot hold", TEST, () =>
     withServer({}, async ({ fails }) => {
       const error = await fails({ prompt: "[[fake:infinite]]", json_schema: { type: "object" } }, "schema_mismatch");

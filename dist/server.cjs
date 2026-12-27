@@ -37984,6 +37984,7 @@ var StdioServerTransport = class {
 
 // src/routing.ts
 var import_node_path = __toESM(require("node:path"), 1);
+var import_node_vm = require("node:vm");
 var import_ajv2 = __toESM(require_ajv(), 1);
 var import__ = __toESM(require__(), 1);
 var import__2 = __toESM(require__2(), 1);
@@ -38037,6 +38038,7 @@ function checkJsonReply(text, validate2) {
   if (problem === null) return { ok: true, value };
   return { ok: false, message: problem };
 }
+var CHECK_MS = 1e3;
 var MAX_PROBLEMS = 10;
 var MAX_TOOL_ERRORS = 20;
 function compileSchema(schema) {
@@ -38051,7 +38053,7 @@ function compileSchema(schema) {
     if ("$async" in matches) throw new Error("$async is not supported");
     return (input2) => {
       try {
-        if (matches(input2)) return null;
+        if ((0, import_node_vm.runInNewContext)("f()", { f: () => matches(input2) }, { timeout: CHECK_MS })) return null;
         const errors = matches.errors;
         const more = errors.length > MAX_PROBLEMS ? `, and ${errors.length - MAX_PROBLEMS} more` : "";
         return ajv.errorsText(errors.slice(0, MAX_PROBLEMS)) + more;

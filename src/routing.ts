@@ -1,4 +1,5 @@
 import path from "node:path";
+import { runInNewContext } from "node:vm";
 import { Ajv } from "ajv";
 import { Ajv2019 } from "ajv/dist/2019.js";
 import { Ajv2020 } from "ajv/dist/2020.js";
@@ -188,6 +189,9 @@ export function checkJsonReply(
   return { ok: false, message: problem };
 }
 
+/** Time for the check of a reply, which holds up every other call. */
+const CHECK_MS = 1000;
+
 // Without these limits, one bad reply or a long run could fill the caller's context and push the reply itself out.
 const MAX_PROBLEMS = 10;
 const MAX_TOOL_ERRORS = 20;
@@ -209,7 +213,7 @@ function compileSchema(schema: Record<string, unknown>): NonNullable<ValidatedRe
     if ("$async" in matches) throw new Error("$async is not supported");
     return (input: unknown) => {
       try {
-        if (matches(input)) return null;
+        if (runInNewContext("f()", { f: () => matches(input) }, { timeout: CHECK_MS })) return null;
         const errors = matches.errors!;
         const more = errors.length > MAX_PROBLEMS ? `, and ${errors.length - MAX_PROBLEMS} more` : "";
         return ajv.errorsText(errors.slice(0, MAX_PROBLEMS)) + more;
