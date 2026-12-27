@@ -391,8 +391,10 @@ describe("pi_run against the real pi", { skip, concurrency: 4 }, () => {
         // Without a limit, the tools stay those of the user's settings.
         w.agentFile("settings.json", { defaultProvider: "mock", defaultModel: "mock-model", defaultTools: ["read"] });
         const { session_id } = await offered({});
-        process.kill(w.starts().at(-1)!.pid);
-        await until("the end of pi", () => !alive(w.starts().at(-1)!.pid), 10_000);
+        const { pid } = w.starts().at(-1)!;
+        process.kill(pid);
+        // A zombie does not count: the server must have collected the process.
+        await until("the end of pi", () => !fs.existsSync(`/proc/${pid}`), 10_000);
         assert.deepEqual((await offered({ session_id })).tools, ["read"]);
       }),
     ));
