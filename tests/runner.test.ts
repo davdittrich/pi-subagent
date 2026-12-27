@@ -1,6 +1,7 @@
 // pi_run through the built server against tests/fake-pi.mjs. Cases that the installed pi can show are in pi.real.test.ts.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import type { ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -641,6 +642,34 @@ describe("cancel and shutdown", { concurrency: 4 }, () => {
         assert.ok(log().some((l) => l.event === "shutdown"));
       }));
   }
+});
+
+describe("a large result at the shutdown", { concurrency: true }, () => {
+  const bigTurn = async ({ client, starts, commands }: World) => {
+    const running = fails(client, { prompt: "[[fake:big_hang]]" }, "protocol_error");
+    await until("the big reply", () => commands(starts()[0]?.pid ?? 0).includes("sent"));
+    await sleep(100);
+    return { running };
+  };
+
+  it("reaches the client whole", TEST, () =>
+    withServer({}, async (w) => {
+      const { running } = await bigTurn(w);
+      process.kill(w.serverPid, "SIGTERM");
+      assert.equal((await running).partial_response.length, 2 * 1024 * 1024);
+    }));
+
+  it("does not hold a server whose client reads nothing", TEST, () =>
+    withServer({}, async (w) => {
+      const { running } = await bigTurn(w);
+      const lost = assert.rejects(running);
+      const { stdout } = (w.client.transport as unknown as { _process: ChildProcess })._process;
+      stdout!.pause();
+      process.kill(w.serverPid, "SIGTERM");
+      await until("the end of the server", () => !alive(w.serverPid), 4000);
+      stdout!.resume();
+      await lost;
+    }));
 });
 
 describe("errors", { concurrency: 4 }, () => {

@@ -208,6 +208,12 @@ const RUNS = {
   empty: () => message(""),
   ignore_abort: streamUntilAbort,
   hang: streamUntilAbort,
+  big_hang: async () => {
+    await startMessage();
+    await delta("x".repeat(2 * 1024 * 1024));
+    log({ command: { type: "sent" } });
+    await new Promise(() => {});
+  },
   exit: async () => {
     await startMessage();
     await delta("partial text");

@@ -8535,6 +8535,9 @@ var require__2 = __commonJS({
   }
 });
 
+// src/server.ts
+var import_promises2 = require("node:timers/promises");
+
 // node_modules/zod/v3/helpers/util.js
 var util;
 (function(util2) {
@@ -39336,6 +39339,7 @@ server.registerTool(
     }
   }
 );
+var FLUSH_MS = 1e3;
 var exiting = false;
 async function shutdownAndExit() {
   if (exiting) return;
@@ -39343,6 +39347,8 @@ async function shutdownAndExit() {
   try {
     await runner.shutdown();
     await new Promise((resolve) => setImmediate(resolve));
+    const flushed = new Promise((resolve) => process.stdout.write("", resolve));
+    await Promise.race([flushed, (0, import_promises2.setTimeout)(FLUSH_MS)]);
     process.exit(0);
   } catch (err) {
     process.stderr.write(`[pi-subagent] Shutdown error: ${String(err)}

@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { piRunInput, redactSecrets } from "./routing.js";
@@ -98,14 +99,19 @@ server.registerTool(
   },
 );
 
+/** A client that reads nothing must not hold the server. */
+const FLUSH_MS = 1000;
+
 let exiting = false;
 async function shutdownAndExit(): Promise<void> {
   if (exiting) return;
   exiting = true;
   try {
     await runner.shutdown();
-    // The calls that the shutdown ended still have to write their results.
+    // The calls that the shutdown ended still have to write their results. A pipe takes a large one in parts.
     await new Promise((resolve) => setImmediate(resolve));
+    const flushed = new Promise((resolve) => process.stdout.write("", resolve));
+    await Promise.race([flushed, sleep(FLUSH_MS)]);
     process.exit(0);
   } catch (err) {
     process.stderr.write(`[pi-subagent] Shutdown error: ${String(err)}\n`);
