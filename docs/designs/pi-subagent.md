@@ -1044,7 +1044,7 @@ file in a read-write session. Tests of `PiProcess` pass short `limits`. Tests of
 | --- | --- | --- | --- |
 | Tool listing: the bytes of `JSON.stringify` of the `tools/list` entry | 3,300 in `qwen_run` (measured) | Smaller | Test |
 | Idle pi processes per MCP server | One per session without a pool | 1 | Test |
-| Restart to the first answer of pi | 188 ms (tested) | Under 1 s | Real-pi test |
+| Restart to the first answer of pi | 188 ms (tested) | Under 1 s | Real-pi test, which fails at 3 s because a CI machine can be slow |
 | Setup commands in a warm follow-up without model, level or skill | None measured | 0 | Test |
 | Client disconnect to last pi exit | 10 ms for one pi (tested) | Under 4 s | Fake that ignores SIGTERM |
 

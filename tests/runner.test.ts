@@ -5,11 +5,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { alive, fakePiCmd, parseToolJson, until, withMcpClient, withTmpDir } from "./mcp-helper.js";
+import { alive, fails, fakePiCmd, ok, until, withMcpClient, withTmpDir, type Args, type Failed, type Success } from "./mcp-helper.js";
 import { PiRunner } from "../src/runner.js";
 
-type Args = Record<string, unknown>;
-type Result = Record<string, any>;
 type LogLine = { event: string; session_id: string | null; pid: number | null; error_code: string | null };
 
 interface World {
@@ -17,10 +15,10 @@ interface World {
   client: Client;
   serverPid: number;
   stderr: () => string;
-  ok: (args: Args) => Promise<Result>;
-  fails: (args: Args, code: string, signal?: AbortSignal) => Promise<Result>;
+  ok: (args: Args) => Promise<Success>;
+  fails: (args: Args, code: string, signal?: AbortSignal) => Promise<Failed>;
   /** One entry per pi process that the server started. */
-  starts: () => Array<{ pid: number; args: string[] }>;
+  starts: () => FakeStart[];
   /** The types of the commands that one pi process got. */
   commands: (pid: number) => string[];
   /** The prompts that all pi processes got. */
@@ -28,46 +26,33 @@ interface World {
   log: () => LogLine[];
 }
 
-const records = (file: string): any[] =>
-  fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : [];
+type FakeStart = { pid: number; args: string[] };
+type FakeCommand = { pid: number; command: { type: string; message: string } };
+const records = <T>(file: string): T[] =>
+  fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as T) : [];
 
 async function serve(dir: string, env: Record<string, string>, fn: (w: World) => Promise<void>): Promise<void> {
   const fakeLog = path.join(dir, "fake.log");
   const logFile = path.join(dir, "server.log");
   const fakeEnv = { FAKE_PI_LOG: fakeLog, FAKE_PI_SESSIONS: dir, PI_SUBAGENT_LOG_FILE: logFile };
-  const starts = () => records(fakeLog).filter((r) => r.args);
-  const sent = () => records(fakeLog).filter((r) => r.command);
+  const fakeRecords = () => records<FakeStart | FakeCommand>(fakeLog);
+  const starts = () => fakeRecords().filter((r) => "args" in r);
+  const sent = () => fakeRecords().filter((r) => "command" in r);
   try {
     await withMcpClient({ ...fakeEnv, ...env }, async (client, transport) => {
       let stderr = "";
       transport.stderr!.on("data", (chunk) => (stderr += chunk));
-      const call = async (args: Args, signal?: AbortSignal) => {
-        const res = await client.callTool({ name: "pi_run", arguments: { prompt: "hi", ...args } }, undefined, { signal });
-        const text = (res.content as Array<{ text: string }>)[0]!.text;
-        assert.ok(text.startsWith("{"), `pi_run did not return a result: ${text}`);
-        return { isError: res.isError === true, result: parseToolJson(res) as Result };
-      };
       await fn({
         dir,
         client,
         serverPid: transport.pid!,
         stderr: () => stderr,
-        ok: async (args) => {
-          const { isError, result } = await call(args);
-          assert.ok(!isError, JSON.stringify(result));
-          return result;
-        },
-        fails: async (args, code, signal) => {
-          const { isError, result } = await call(args, signal);
-          assert.ok(isError, `expected ${code}: ${JSON.stringify(result)}`);
-          assert.equal(result.error_code, code, JSON.stringify(result));
-          for (const field of ["message", "hint"]) assert.ok(result[field], `no ${field}`);
-          return result;
-        },
+        ok: (args) => ok(client, { prompt: "hi", ...args }),
+        fails: (args, code, signal) => fails(client, { prompt: "hi", ...args }, code, signal),
         starts,
         commands: (pid) => sent().filter((r) => r.pid === pid).map((r) => r.command.type),
         prompts: () => sent().filter((r) => r.command.type === "prompt").map((r) => r.command.message),
-        log: () => records(logFile),
+        log: () => records<LogLine>(logFile),
       });
     });
   } finally {
@@ -406,7 +391,7 @@ describe("idle pool", { concurrency: 4 }, () => {
     withServer({ FAKE_PI: "hold_stdout" }, async ({ dir, ok, starts }) => {
       const { session_id } = await ok({});
       const pid = starts()[0]!.pid;
-      const { child } = records(path.join(dir, "fake.log")).find((r) => r.child);
+      const { child } = records<{ child: number }>(path.join(dir, "fake.log")).find((r) => r.child)!;
       process.kill(pid, "SIGKILL");
       // A zombie does not count: the server must have collected the process.
       await until("the end of pi", () => !fs.existsSync(`/proc/${pid}`));
@@ -714,7 +699,7 @@ describe("errors", { concurrency: 4 }, () => {
 describe("secrets", { concurrency: 4 }, () => {
   const KEY = "QZXJ-9182.secret_value";
   // No part of the key that a cut could leave.
-  const assertClean = (w: World, ...results: Result[]) => {
+  const assertClean = (w: World, ...results: unknown[]) => {
     const text = JSON.stringify(results) + JSON.stringify(w.log()) + w.stderr();
     assert.ok(!text.includes(KEY.slice(0, 4)), text);
     assert.match(text, /\[redacted\]/);

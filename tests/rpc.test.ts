@@ -4,10 +4,9 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { alive, fakePiCmd, withTmpDir } from "./mcp-helper.js";
+import { alive, fakePiCmd, until, withTmpDir } from "./mcp-helper.js";
 import type { Failure } from "../src/routing.js";
 import { start, type Limits, type PiProcess, type ProgressInfo, type State, type TurnResult } from "../src/rpc.js";
 
@@ -54,8 +53,13 @@ async function setUp(pi: PiProcess): Promise<State> {
   return state;
 }
 
-const turn = (pi: PiProcess, prompt: string, signal = new AbortController().signal): Promise<TurnResult> =>
-  pi.turn(prompt, { signal });
+// A turn is the only wait without a limit. The time limit here ends one that hangs, and only its test fails.
+const turn = async (pi: PiProcess, prompt: string, opts: Partial<Parameters<PiProcess["turn"]>[1]> = {}): Promise<TurnResult> => {
+  const limit = AbortSignal.timeout(10_000);
+  const result = await pi.turn(prompt, { ...opts, signal: opts.signal ? AbortSignal.any([opts.signal, limit]) : limit });
+  assert.ok(!limit.aborted, "The turn did not end within 10 s.");
+  return result;
+};
 
 /** Runs one turn in a new process. */
 const oneTurn = (prompt: string): Promise<TurnResult> =>
@@ -73,7 +77,7 @@ async function abortedTurn(pi: PiProcess, prompt: string, afterMs?: number): Pro
     controller.abort();
   };
   if (afterMs !== undefined) setTimeout(abort, afterMs);
-  const result = await pi.turn(prompt, {
+  const result = await turn(pi, prompt, {
     signal: controller.signal,
     onProgress: afterMs === undefined ? abort : undefined,
   });
@@ -196,13 +200,14 @@ describe("start and exit", { concurrency: true }, () => {
       assert.deepEqual(commands().map((c) => c.type), ["get_state", "get_available_models"]);
     }));
 
-  it("sends a second SIGTERM before SIGKILL", async () => {
-    const script = 'let n = 0; process.on("SIGTERM", () => ++n === 2 && process.exit(42)); console.log("up"); setInterval(() => {}, 1000)';
-    const pi = start([process.execPath, "-e", script], [], "/", { termMs: 200, killMs: 5000 });
-    await sleep(500);
-    await pi.stop();
-    assert.equal((await pi.exited).code, 42);
-  });
+  it("sends a second SIGTERM before SIGKILL", () =>
+    withTmpDir("pi-rpc-", async (dir) => {
+      const script = 'let n = 0; process.on("SIGTERM", () => ++n === 2 && process.exit(42)); fs.writeFileSync("up", ""); setInterval(() => {}, 1000)';
+      const pi = start([process.execPath, "-e", script], [], dir, { termMs: 200, killMs: 5000 });
+      await until("the signal handler", () => fs.existsSync(path.join(dir, "up")));
+      await pi.stop();
+      assert.equal((await pi.exited).code, 42);
+    }));
 
   it("ends an open setup when it is stopped", () =>
     withFake({ env: { FAKE_PI: "slow_start" } }, async ({ pi }) => {
@@ -301,7 +306,7 @@ describe("turn", { concurrency: true }, () => {
     withFake({}, async ({ pi }) => {
       const state = await setUp(pi);
       const progress: ProgressInfo[] = [];
-      const result = await pi.turn("hi", { signal: new AbortController().signal, onProgress: (p) => progress.push(p) });
+      const result = await turn(pi, "hi", { onProgress: (p) => progress.push(p) });
       assert.deepEqual(result, {
         end: "settled",
         aborted: false,
@@ -353,8 +358,7 @@ describe("turn", { concurrency: true }, () => {
     withFake({}, async ({ pi }) => {
       await setUp(pi);
       const progress: string[] = [];
-      const result = await pi.turn("[[fake:tool_fail]]", {
-        signal: new AbortController().signal,
+      const result = await turn(pi, "[[fake:tool_fail]]", {
         onProgress: (p) => p.isToolTransition && progress.push(p.message),
       });
       const call = { name: "bash", arguments: '{"command":"false"}', status: "failed", error: "fake tool error" };
@@ -526,7 +530,7 @@ describe("cancel", { concurrency: true }, () => {
   it("sends no prompt if the signal is already aborted", () =>
     withFake({}, async ({ pi, commands }) => {
       await setUp(pi);
-      const result = await turn(pi, "hi", AbortSignal.abort());
+      const result = await turn(pi, "hi", { signal: AbortSignal.abort() });
       assert.equal(result.end, "settled");
       assert.equal(result.aborted, true);
       assert.deepEqual(commands().map((c) => c.type), ["get_state"]);

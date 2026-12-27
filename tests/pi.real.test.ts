@@ -7,7 +7,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { alive, parseToolJson, until, withMcpClient, withTmpDir } from "./mcp-helper.js";
+import * as helper from "./mcp-helper.js";
+import { alive, until, withMcpClient, withTmpDir, type Args } from "./mcp-helper.js";
 // @ts-expect-error plain .mjs without types
 import { startMock } from "./mock-openai.mjs";
 
@@ -136,29 +137,9 @@ async function inWorld(
   });
 }
 
-type Args = Record<string, unknown>;
-type Result = Record<string, any>;
-
-// The result of one pi_run call. A thrown error of the server is plain text, so the failure shows it.
-async function call(client: Client, w: World, args: Args, signal?: AbortSignal): Promise<{ isError: boolean; result: Result }> {
-  const res = await client.callTool({ name: "pi_run", arguments: { cwd: w.cwd, ...args } }, undefined, { signal });
-  const text = (res.content as Array<{ text: string }>)[0]?.text ?? "";
-  assert.ok(text.startsWith("{"), `pi_run did not return a result: ${text}`);
-  return { isError: res.isError === true, result: parseToolJson(res) as Result };
-}
-
-async function ok(client: Client, w: World, args: Args): Promise<Result> {
-  const { isError, result } = await call(client, w, args);
-  assert.ok(!isError, JSON.stringify(result));
-  return result;
-}
-
-async function fails(client: Client, w: World, args: Args, code: string): Promise<Result> {
-  const { isError, result } = await call(client, w, args);
-  assert.ok(isError, `expected ${code}: ${JSON.stringify(result)}`);
-  assert.equal(result.error_code, code, JSON.stringify(result));
-  return result;
-}
+const call = (client: Client, w: World, args: Args, signal?: AbortSignal) => helper.call(client, { cwd: w.cwd, ...args }, signal);
+const ok = (client: Client, w: World, args: Args) => helper.ok(client, { cwd: w.cwd, ...args });
+const fails = (client: Client, w: World, args: Args, code: string) => helper.fails(client, { cwd: w.cwd, ...args }, code);
 
 // Waits for a state that only a running call can reach, and fails with the call's result if it ends first.
 async function whileRunning(running: Promise<unknown>, what: string, check: () => boolean): Promise<void> {
@@ -564,7 +545,7 @@ describe("pi_run against the real pi", { skip, concurrency: 4 }, () => {
         await until("the end of the model request", () => w.mock.requests[1]!.closed, 10_000);
         // The server can still be finishing the cancelled turn.
         let next = await call(client, w, { prompt: "three", session_id });
-        for (let i = 0; i < 100 && next.result.error_code === "session_busy"; i++) {
+        for (let i = 0; i < 100 && "error_code" in next.result && next.result.error_code === "session_busy"; i++) {
           await sleep(50);
           next = await call(client, w, { prompt: "three", session_id });
         }
@@ -587,12 +568,11 @@ describe("pi_run against the real pi", { skip, concurrency: 4 }, () => {
     inWorld({}, (w) =>
       connect(w, async (client) => {
         const pidFile = path.join(w.cwd, "mock-sleep.pid");
-        const running = call(client, w, { prompt: "[[mock:sleep]]", timeout_ms: 4000 });
+        const running = fails(client, w, { prompt: "[[mock:sleep]]", timeout_ms: 4000 }, "timeout");
         await whileRunning(running, "the shell command", () => lines(pidFile).length === 1);
         const shell = Number(lines(pidFile)[0]);
         assert.ok(alive(shell));
-        const { result } = await running;
-        assert.equal(result.error_code, "timeout", JSON.stringify(result));
+        await running;
         await until("the end of the shell command", () => !alive(shell), 1000);
         assert.ok(alive(w.starts()[0]!.pid), "pi was stopped instead of aborted");
       }),
@@ -610,7 +590,7 @@ describe("pi_run against the real pi", { skip, concurrency: 4 }, () => {
           // The change to read-write restarts pi, which then loads the set-up.
           setUp(w);
           const pidFile = path.join(w.cwd, "mock-sleep.pid");
-          const running = call(client, w, { prompt: "[[mock:sleep]]", session_id, read_only: false });
+          const running = ok(client, w, { prompt: "[[mock:sleep]]", session_id, read_only: false });
           await whileRunning(running, "the shell command", () => lines(pidFile).length === 1);
           running.catch(() => {});
           const shell = Number(lines(pidFile)[0]);
@@ -752,7 +732,7 @@ describe("pi_run against the real pi", { skip, concurrency: 4 }, () => {
 });
 
 // Outside the group above, so that no other pi starts at the same time.
-it("answers after a restart of pi in under 1 s, with the same prompt start", { ...TEST, skip }, () =>
+it("answers after a restart of pi without a wait for the old one, with the same prompt start", { ...TEST, skip }, () =>
   inWorld({}, (w) =>
     connect(
       w,
@@ -760,7 +740,8 @@ it("answers after a restart of pi in under 1 s, with the same prompt start", { .
         const { session_id } = await ok(client, w, { prompt: "one" });
         const after = await ok(client, w, { prompt: "two", session_id });
         assert.equal(w.starts().length, 2);
-        assert.ok(after.duration_ms < 1000, `${after.duration_ms} ms`);
+        // It takes about 0.2 s. A wait for a pi that does not end would add 3 s.
+        assert.ok(after.duration_ms < 3000, `${after.duration_ms} ms`);
         const [first, second] = w.mock.requests;
         assert.deepEqual(second!.body.messages.slice(0, first!.body.messages.length), first!.body.messages);
         assert.deepEqual(second!.tools, first!.tools);

@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { KEY_NAME } from "../src/routing.js";
+import { KEY_NAME, type PiRunError, type PiRunSuccess } from "../src/routing.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const serverCjsPath = path.join(repoRoot, "dist", "server.cjs");
@@ -44,12 +44,33 @@ export async function withMcpClient<T>(
   }
 }
 
-export function parseToolJson(
-  res: Awaited<ReturnType<Client["callTool"]>>,
-): Record<string, unknown> {
-  const content = res.content as Array<{ type: string; text: string }>;
-  assert.ok(Array.isArray(content) && content.length > 0);
-  return JSON.parse(content[0]!.text) as Record<string, unknown>;
+export type Args = Record<string, unknown>;
+// A test reads an optional field only where it expects one, so none of them counts as missing.
+type Shown<T> = { [K in keyof T]-?: NonNullable<T[K]> };
+export type Success = Shown<PiRunSuccess>;
+export type Failed = Shown<PiRunError>;
+
+// A thrown error of the server is plain text, so the failure shows it.
+export async function call(client: Client, args: Args, signal?: AbortSignal): Promise<{ isError: boolean; result: Success | Failed }> {
+  const res = await client.callTool({ name: "pi_run", arguments: args }, undefined, { signal });
+  const text = (res.content as Array<{ text: string }>)[0]?.text ?? "";
+  assert.ok(text.startsWith("{"), `pi_run did not return a result: ${text}`);
+  return { isError: res.isError === true, result: JSON.parse(text) as Success | Failed };
+}
+
+export async function ok(client: Client, args: Args): Promise<Success> {
+  const { isError, result } = await call(client, args);
+  assert.ok(!isError, JSON.stringify(result));
+  return result as Success;
+}
+
+export async function fails(client: Client, args: Args, code: string, signal?: AbortSignal): Promise<Failed> {
+  const { isError, result } = await call(client, args, signal);
+  assert.ok(isError, `expected ${code}: ${JSON.stringify(result)}`);
+  const error = result as Failed;
+  assert.equal(error.error_code, code, JSON.stringify(result));
+  for (const field of ["message", "hint"] as const) assert.ok(error[field], `no ${field}`);
+  return error;
 }
 
 export function alive(pid: number): boolean {
