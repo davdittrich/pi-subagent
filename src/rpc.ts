@@ -363,10 +363,6 @@ class RpcProcess implements PiProcess {
       const finish = (error: NodeJS.ErrnoException | null, code: number | null) => {
         if (this.lineBytes > 0) this.keepOutput(Buffer.concat(this.lineChunks));
         resolve({ error, code, output: this.outputText() });
-        // A session keeps its ended process, so the buffers must go. A second finish changes nothing.
-        this.output = null;
-        this.outputBytes = this.lineBytes = 0;
-        this.lineChunks = [];
       };
       this.child.on("error", (error) => {
         // A failed kill raises this event too, but pi still runs then.

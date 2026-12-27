@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { alive, fakePiCmd, sleep, until, withTmpDir } from "./mcp-helper.js";
+import { alive, fakePiCmd, sleep, withTmpDir } from "./mcp-helper.js";
 import type { Failure } from "../src/routing.js";
 import { start, type Limits, type PiProcess, type ProgressInfo, type State, type TurnResult } from "../src/rpc.js";
 
@@ -541,7 +541,7 @@ describe("stray output", () => {
     assert.equal((await start([process.execPath, "-e", script], [], "/").exited).output, "end");
   });
 
-  it("holds no buffer for a process without output or one that has ended", async () => {
+  it("holds no buffer for a process without output", async () => {
     setFlagsFromString("--expose-gc");
     const gc = runInNewContext("gc") as () => void;
     gc();
@@ -550,8 +550,5 @@ describe("stray output", () => {
     const all = Array.from({ length: 100 }, () => start(["echo", "stray"], [], "/"));
     assert.ok(isSmall(), "a process holds a buffer before its first output");
     for (const { exited } of all) assert.equal((await exited).output, "stray");
-    // V8 can free the memory shortly after gc() returns.
-    await until(`the release of the buffers of ${all.length} processes`, () => (gc(), isSmall()));
-    assert.equal(all.length, 100);
   });
 });

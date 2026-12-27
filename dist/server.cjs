@@ -37222,9 +37222,6 @@ var RpcProcess = class {
       const finish = (error62, code) => {
         if (this.lineBytes > 0) this.keepOutput(Buffer.concat(this.lineChunks));
         resolve({ error: error62, code, output: this.outputText() });
-        this.output = null;
-        this.outputBytes = this.lineBytes = 0;
-        this.lineChunks = [];
       };
       this.child.on("error", (error62) => {
         if (this.pid === void 0) finish(error62, null);
@@ -37542,10 +37539,11 @@ var SHUTTING_DOWN = "The server is shutting down.";
 var PiRunner = class {
   idleProcesses = countSetting("idle_processes", 1, 0, Number.MAX_SAFE_INTEGER);
   idleMs = countSetting("idle_ms", 6e5, 1, 2147483647);
+  /** Kept until the server ends: a record is small, and without it a follow-up runs read-only. */
   sessions = /* @__PURE__ */ new Map();
   /** IDs of the sessions that run a call, also of those without a record. */
   busy = /* @__PURE__ */ new Set();
-  /** Every process that has not ended. */
+  /** Every process that has not ended, at most one per session. Nothing else keeps a process. */
   processes = /* @__PURE__ */ new Set();
   /** The idle processes, longest idle first. */
   idle = /* @__PURE__ */ new Set();
@@ -37635,8 +37633,7 @@ var PiRunner = class {
         file: file2,
         mode,
         wasLimited: this.wasLimited(call) || mode === "read-only" || req.denyExec,
-        stamp: null,
-        live
+        stamp: null
       };
       call.sessionId = live.sessionId = sessionId;
       this.busy.add(sessionId);
@@ -37673,12 +37670,12 @@ var PiRunner = class {
     const { denyExec } = req;
     const flags = piArgs({ mode, denyExec }).join(" ");
     if (known) {
-      const { live: live2 } = known;
-      if (this.unpool(live2) && live2.flags === flags && stampOf(known.file) === known.stamp) {
+      const live2 = [...this.processes].find(({ sessionId }) => sessionId === known.id);
+      if (live2 && this.unpool(live2) && live2.flags === flags && stampOf(known.file) === known.stamp) {
         call.live = live2;
         return;
       }
-      await raceAbort(signal, this.stop(live2));
+      if (live2) await raceAbort(signal, this.stop(live2));
     }
     signal.throwIfAborted();
     if (this.shuttingDown) return failed("protocol_error", SHUTTING_DOWN, { session_id });
@@ -37690,14 +37687,11 @@ var PiRunner = class {
     const pi = start(call.cmd, piArgs({ mode, denyExec, session, wasLimited: this.wasLimited(call) }), cwd);
     const live = { pi, flags, sessionId: req.sessionId ?? null };
     call.live = live;
-    if (known) known.live = live;
     this.processes.add(live);
     log("start", { session_id: live.sessionId, pid: pi.pid });
     void pi.exited.then(() => {
       this.processes.delete(live);
-      if (!this.unpool(live)) return;
-      live.stopped = Promise.resolve();
-      log("stop", { session_id: live.sessionId, pid: pi.pid, error_code: "protocol_error" });
+      if (this.unpool(live)) log("stop", { session_id: live.sessionId, pid: pi.pid, error_code: "protocol_error" });
     });
   }
   /** Makes a process idle. False if it has ended or the server is shutting down. */

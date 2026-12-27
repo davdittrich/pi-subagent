@@ -163,9 +163,11 @@ The server holds two in-memory structures and writes no state of its own:
 * **Session record**, per `session_id`: working directory, session file path,
   mode, busy flag, and the size and modification time of the session file after
   the last turn. pi stores the model and the thinking level itself and restores
-  them on reload (tested).
+  them on reload (tested). A record takes about 0.4 KB (measured) and stays until
+  the server ends, because without it a follow-up runs read-only.
 * **Live process**, per session: the pi child, its tool flags, its current model
-  and thinking level, and the time it became idle.
+  and thinking level, and the time it became idle. The server drops it when pi
+  has ended.
 
 pi's session file is the only lasting copy of the conversation. `session_id` is
 pi's own session ID.

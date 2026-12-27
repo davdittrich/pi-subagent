@@ -376,9 +376,11 @@ describe("sessions", { concurrency: 4 }, () => {
     }));
 
   it("ends the old process before it starts the next one on the same session", TEST, () =>
-    withServer({ FAKE_PI: "ignore_term" }, async ({ ok, starts, log }) => {
+    withServer({ FAKE_PI: "ignore_term" }, async ({ ok, fails, starts, log }) => {
       const { session_id } = await ok({});
       const before = Date.now();
+      // A call that ends while it waits must not hide the old process from the next one.
+      await fails({ session_id, deny_exec: true, timeout_ms: 300 }, "timeout");
       await ok({ session_id, deny_exec: true });
       assert.ok(Date.now() - before > 3000, "the next process did not wait");
       const [first, second] = starts().map((s) => s.pid);

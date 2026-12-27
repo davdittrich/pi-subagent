@@ -47,8 +47,6 @@ interface Session {
   wasLimited: boolean;
   /** State of the session file after the last turn; null if there is no file. */
   stamp: string | null;
-  /** The last process of the session. It can be stopping or gone. */
-  live: Live;
 }
 
 /** A call that passed the checks. */
@@ -75,10 +73,11 @@ interface LogFields {
 export class PiRunner {
   private readonly idleProcesses = countSetting("idle_processes", 1, 0, Number.MAX_SAFE_INTEGER);
   private readonly idleMs = countSetting("idle_ms", 600_000, 1, 2_147_483_647);
+  /** Kept until the server ends: a record is small, and without it a follow-up runs read-only. */
   private readonly sessions = new Map<string, Session>();
   /** IDs of the sessions that run a call, also of those without a record. */
   private readonly busy = new Set<string>();
-  /** Every process that has not ended. */
+  /** Every process that has not ended, at most one per session. Nothing else keeps a process. */
   private readonly processes = new Set<Live>();
   /** The idle processes, longest idle first. */
   private readonly idle = new Set<Live>();
@@ -183,7 +182,6 @@ export class PiRunner {
         mode,
         wasLimited: this.wasLimited(call) || mode === "read-only" || req.denyExec,
         stamp: null,
-        live,
       };
       call.sessionId = live.sessionId = sessionId;
       this.busy.add(sessionId);
@@ -226,14 +224,14 @@ export class PiRunner {
     const { denyExec } = req;
     const flags = piArgs({ mode, denyExec }).join(" ");
     if (known) {
-      const { live } = known;
+      const live = [...this.processes].find(({ sessionId }) => sessionId === known.id);
       // A file that changed holds turns that the live process does not know, and it would drop them.
-      if (this.unpool(live) && live.flags === flags && stampOf(known.file) === known.stamp) {
+      if (live && this.unpool(live) && live.flags === flags && stampOf(known.file) === known.stamp) {
         call.live = live;
         return;
       }
       // Two processes on one session file lose turns.
-      await raceAbort(signal, this.stop(live));
+      if (live) await raceAbort(signal, this.stop(live));
     }
     signal.throwIfAborted();
     if (this.shuttingDown) return failed("protocol_error", SHUTTING_DOWN, { session_id });
@@ -247,14 +245,11 @@ export class PiRunner {
     const pi = start(call.cmd, piArgs({ mode, denyExec, session, wasLimited: this.wasLimited(call) }), cwd);
     const live: Live = { pi, flags, sessionId: req.sessionId ?? null };
     call.live = live;
-    if (known) known.live = live;
     this.processes.add(live);
     log("start", { session_id: live.sessionId, pid: pi.pid });
     void pi.exited.then(() => {
       this.processes.delete(live);
-      if (!this.unpool(live)) return;
-      live.stopped = Promise.resolve();
-      log("stop", { session_id: live.sessionId, pid: pi.pid, error_code: "protocol_error" });
+      if (this.unpool(live)) log("stop", { session_id: live.sessionId, pid: pi.pid, error_code: "protocol_error" });
     });
   }
 
