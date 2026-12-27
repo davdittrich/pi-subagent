@@ -173,6 +173,10 @@ export function checkJsonReply(
   return { ok: false, message: problem };
 }
 
+// Without these limits, one bad reply or a long run could fill the caller's context and push the reply itself out.
+const MAX_PROBLEMS = 10;
+const MAX_TOOL_ERRORS = 20;
+
 // `$schema` names the dialect. The default is 2020-12, as in MCP. It refuses a list of schemas in `items`, which only
 // the older drafts have, so a schema that names no dialect is then read as 2019-09.
 function compileSchema(schema: Record<string, unknown>): NonNullable<ValidatedRequest["json"]>["validate"] {
@@ -184,7 +188,10 @@ function compileSchema(schema: Record<string, unknown>): NonNullable<ValidatedRe
     if ("$async" in matches) throw new Error("$async is not supported");
     return (input: unknown) => {
       try {
-        return matches(input) ? null : ajv.errorsText(matches.errors);
+        if (matches(input)) return null;
+        const errors = matches.errors!;
+        const more = errors.length > MAX_PROBLEMS ? `, and ${errors.length - MAX_PROBLEMS} more` : "";
+        return ajv.errorsText(errors.slice(0, MAX_PROBLEMS)) + more;
       } catch (e) {
         // For example a schema that refers to itself without an end.
         return `json_schema could not be checked: ${(e as Error).message}`;
@@ -418,8 +425,12 @@ export function turnReport(
       .filter((t) => t.status === "failed")
       .map((t) => ({ tool: t.name, error: clip(t.error ?? "failed", 200) })),
   );
-  if (toolErrors.length > 0) report.tool_errors = toolErrors;
-  if (turn.dialogs.length > 0) report.warnings = [refusalWarning(turn.dialogs)];
+  if (toolErrors.length > 0) report.tool_errors = toolErrors.slice(0, MAX_TOOL_ERRORS);
+  const warnings = turn.dialogs.length > 0 ? [refusalWarning(turn.dialogs)] : [];
+  if (toolErrors.length > MAX_TOOL_ERRORS) {
+    warnings.push(`tool_errors shows the first ${MAX_TOOL_ERRORS} of ${toolErrors.length} different errors.`);
+  }
+  if (warnings.length > 0) report.warnings = warnings;
   return report;
 }
 

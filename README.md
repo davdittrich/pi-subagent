@@ -127,9 +127,10 @@ adds hints to the prompt, so the command would get extra text or not run at all.
 A success returns `session_id`, `model`, `thought_level`, `auth_method`,
 `response`, `tool_calls_count`, `usage`, `duration_ms` and `stop_reason`. If they
 apply, it also returns `tool_calls`, `tool_errors`, `warnings` and
-`structured_output`. `tool_errors` lists each failed tool with its error text and
-a count. `tool_calls` and `tool_errors` cover the first 1000 tool calls of a turn.
-A warning says so if there were more. `auth_method` is always `configured`.
+`structured_output`. `tool_errors` lists the first 20 different errors of failed
+tools, each with its tool, text and count. `tool_calls` and `tool_errors` cover
+the first 1000 tool calls of a turn. A warning says so if there were more errors
+or calls. `auth_method` is always `configured`.
 `stop_reason` uses pi's values, such as `stop` and `length`, and `handled` if pi
 ran a command without a reply of a model.
 
@@ -269,7 +270,7 @@ The codes are those of qwen-subagent, with `pi_missing` in place of `qwen_missin
 | A second call on a running session | `session_busy` |
 | A model error that starts with 429, after pi's own retries | `quota_exhausted` |
 | `timeout_ms` reached | `timeout` |
-| The reply fails `json_schema` | `schema_mismatch` |
+| The reply fails `json_schema` | `schema_mismatch`, with the first 10 problems |
 | A cancel by the client, a server shutdown, or a malformed `pi_cmd` | `protocol_error` |
 | The model server is unreachable, pi rejects the prompt, pi exits, a record or reply is too large, or another failure | `protocol_error` |
 

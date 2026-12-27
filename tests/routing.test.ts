@@ -118,6 +118,16 @@ describe("checkJsonReply", () => {
     assert.deepEqual(checkJsonReply('{"c": 1}', validate), { ok: false, message: "data/c must be string" });
   });
 
+  it("names the first 10 problems and counts the rest", () => {
+    const list = validateRequest({ prompt: "p", json_schema: { type: "array", items: { type: "string" } } });
+    assert.ok(list.ok);
+    const problems = Array.from({ length: 10 }, (_, i) => `data/${i} must be string`).join(", ");
+    for (const [count, rest] of [[10, ""], [12, ", and 2 more"]] as const) {
+      const reply = JSON.stringify(Array(count).fill(1));
+      assert.deepEqual(checkJsonReply(reply, list.value.json!.validate), { ok: false, message: problems + rest });
+    }
+  });
+
   // Each row: a schema, a reply that matches it and one that does not.
   const DRAFT_7 = "http://json-schema.org/draft-07/schema#";
   const rows: Array<[string, Record<string, unknown>, string, string]> = [
@@ -283,6 +293,18 @@ describe("refusalWarning", () => {
 });
 
 describe("turnReport", () => {
+  it("lists the first 20 different tool errors and warns about the rest", () => {
+    const failures = (n: number): ToolCall[] =>
+      Array.from({ length: n }, (_, i) => ({ name: "edit", arguments: "{}", status: "failed", error: `e${i}` }));
+    const all = turnReport({ tools: failures(20), dialogs: [] }, false);
+    assert.equal(all.tool_errors?.length, 20);
+    assert.equal(all.warnings, undefined);
+    // An error that comes again after the cut still counts.
+    const cut = turnReport({ tools: [...failures(21), ...failures(1)], dialogs: ["D"] }, false);
+    assert.deepEqual(cut.tool_errors, [{ tool: "edit", error: "e0", count: 2 }, ...all.tool_errors!.slice(1)]);
+    assert.deepEqual(cut.warnings, [refusalWarning(["D"]), "tool_errors shows the first 20 of 21 different errors."]);
+  });
+
   const tools: ToolCall[] = [
     { name: "read", arguments: '{"path":"a"}', status: "completed" },
     { name: "bash", arguments: "x".repeat(150), status: "failed", error: "e".repeat(250) },

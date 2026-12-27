@@ -38025,6 +38025,8 @@ function checkJsonReply(text, validate2) {
   if (problem === null) return { ok: true, value };
   return { ok: false, message: problem };
 }
+var MAX_PROBLEMS = 10;
+var MAX_TOOL_ERRORS = 20;
 function compileSchema(schema) {
   const compile2 = (Dialect) => {
     const ajv = new Dialect({ strict: false, validateSchema: false, allErrors: true });
@@ -38033,7 +38035,10 @@ function compileSchema(schema) {
     if ("$async" in matches) throw new Error("$async is not supported");
     return (input2) => {
       try {
-        return matches(input2) ? null : ajv.errorsText(matches.errors);
+        if (matches(input2)) return null;
+        const errors = matches.errors;
+        const more = errors.length > MAX_PROBLEMS ? `, and ${errors.length - MAX_PROBLEMS} more` : "";
+        return ajv.errorsText(errors.slice(0, MAX_PROBLEMS)) + more;
       } catch (e) {
         return `json_schema could not be checked: ${e.message}`;
       }
@@ -38195,8 +38200,12 @@ function turnReport(turn, verbose) {
   const toolErrors = summarizeToolErrors(
     turn.tools.filter((t) => t.status === "failed").map((t) => ({ tool: t.name, error: clip(t.error ?? "failed", 200) }))
   );
-  if (toolErrors.length > 0) report.tool_errors = toolErrors;
-  if (turn.dialogs.length > 0) report.warnings = [refusalWarning(turn.dialogs)];
+  if (toolErrors.length > 0) report.tool_errors = toolErrors.slice(0, MAX_TOOL_ERRORS);
+  const warnings = turn.dialogs.length > 0 ? [refusalWarning(turn.dialogs)] : [];
+  if (toolErrors.length > MAX_TOOL_ERRORS) {
+    warnings.push(`tool_errors shows the first ${MAX_TOOL_ERRORS} of ${toolErrors.length} different errors.`);
+  }
+  if (warnings.length > 0) report.warnings = warnings;
   return report;
 }
 var displayModel = (m) => `${m.provider}/${m.id}`;

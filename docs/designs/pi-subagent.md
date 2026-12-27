@@ -555,9 +555,11 @@ Only `prompt` is required.
 | Success | `session_id`, `model`, `thought_level`, `auth_method`, `response`, `tool_calls_count`, `usage`, `duration_ms`, `stop_reason`; if they apply: `tool_calls`, `tool_errors`, `warnings`, `structured_output` |
 | Error | `error_code`, `message`, `hint`, `session_id`, `usage`, `duration_ms`; if they apply: `partial_response`, `tool_calls`, `tool_errors`, `warnings` |
 
-`tool_errors` lists each failed tool with its error text and a count. `tool_calls`
-and `tool_errors` cover the first 1000 tool calls. A warning says so if there were
-more.
+`tool_errors` lists the first 20 different errors of failed tools, each with its
+tool, text and count. `tool_calls` and `tool_errors` cover the first 1000 tool
+calls. A warning says so if there were more errors or calls. The message of
+`schema_mismatch` names the first 10 problems and counts the rest. Clients limit
+the size of a result, so a longer list could push out the reply itself.
 
 ### Differences from `qwen_run`
 
