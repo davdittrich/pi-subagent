@@ -449,6 +449,11 @@ The codes are those of `qwen-subagent`, with `pi_missing` for `qwen_missing`.
 | Cancel by the client, server shutdown, malformed `pi_cmd` | `protocol_error` |
 | Model server unreachable, prompt rejected by pi, pi exit, oversized record or reply, other failures | `protocol_error` |
 
+The MCP SDK checks the types of the arguments before `pi_run` sees them. A missing
+`prompt` or an argument of the wrong type, such as `read_only: "yes"`, thus gives
+no error object. The result has `isError` and the plain text
+`MCP error -32602: Input validation error: …`, as in the sibling.
+
 `timeout`, a model error and a pi exit also return the partial text. `usage`
 holds the sum so far, or `null` if no message finished.
 
