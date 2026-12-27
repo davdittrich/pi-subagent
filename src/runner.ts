@@ -10,7 +10,6 @@ import {
   piArgs,
   readSetting,
   redactSecrets,
-  resolveSkill,
   sessionMode,
   turnReport,
   validateRequest,
@@ -167,7 +166,7 @@ export class PiRunner {
       if (refusal) return refusal;
       const live = call.live!;
 
-      const skill = resolveSkill(req.skill, readSetting("REVIEW_SKILL"), req.taskTypeExplicit);
+      const skill = req.skill ?? (req.taskTypeExplicit === "review" ? readSetting("REVIEW_SKILL") : undefined);
       const request = { sessionId: req.sessionId, model: req.model, thinking: req.thoughtLevel, skill };
       const state = await raceAbort(signal, live.pi.setup(request));
       if ("kind" in state) {

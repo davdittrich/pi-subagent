@@ -136,18 +136,6 @@ const SKILL_NAME = /^[A-Za-z0-9_.:-]{1,100}$/;
 // pi also takes a file path or the start of an ID, so two callers could run two processes on one session.
 const SESSION_ID = /^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 
-export function resolveSkill(
-  requested: string | undefined,
-  envReviewSkill: string | undefined,
-  taskTypeExplicit: TaskType | undefined,
-): string | undefined {
-  if (requested) return requested;
-  const fallback = envReviewSkill?.trim();
-  return taskTypeExplicit === "review" && fallback && SKILL_NAME.test(fallback)
-    ? fallback
-    : undefined;
-}
-
 export function appendOutputContract(
   prompt: string,
   digest: boolean,
@@ -343,7 +331,7 @@ export function validateRequest(
 export function parsePiCmd(
   raw: string | undefined,
 ): { ok: true; cmd: string[] } | { ok: false; message: string } {
-  if (raw === undefined || raw.trim().length === 0) {
+  if (raw === undefined) {
     return { ok: true, cmd: ["pi"] };
   }
   let parsed: unknown;
@@ -507,13 +495,12 @@ export function parseCount(
   min: number,
   max: number,
 ): { value: number; warning?: string } {
-  const text = raw?.trim();
-  if (!text) return { value: fallback };
-  const value = Number(text);
-  if (/^\d+$/.test(text) && value >= min && value <= max) return { value };
+  if (raw === undefined) return { value: fallback };
+  const value = Number(raw);
+  if (/^\d+$/.test(raw) && value >= min && value <= max) return { value };
   return {
     value: fallback,
-    warning: `"${clip(text, 100)}" is not an integer from ${min} to ${max}; using ${fallback}.`,
+    warning: `"${clip(raw, 100)}" is not an integer from ${min} to ${max}; using ${fallback}.`,
   };
 }
 

@@ -19,7 +19,6 @@ import {
   redactSecrets,
   refusalWarning,
   resolveModel,
-  resolveSkill,
   resolveThinking,
   sessionMode,
   summarizeToolErrors,
@@ -70,23 +69,6 @@ describe("ERROR_HINTS and DEPTH_HINT", () => {
     ];
     for (const [code, hint] of rows) assert.equal(ERROR_HINTS[code], hint, code);
     assert.equal(DEPTH_HINT, "Do the task yourself. pi_run cannot run inside pi_run.");
-  });
-});
-
-describe("resolveSkill", () => {
-  it("takes the named skill, else review_skill for an explicit review only", () => {
-    assert.equal(resolveSkill("a:b", "x:y", "review"), "a:b");
-    assert.equal(resolveSkill(undefined, " x:y ", "review"), "x:y");
-    for (const [env, type] of [
-      ["x:y", "search"],
-      ["x:y", "code"],
-      ["x:y", undefined],
-      [undefined, "review"],
-      ["  ", "review"],
-      ["a b`c", "review"],
-    ] as const) {
-      assert.equal(resolveSkill(undefined, env, type), undefined, `${env} ${type}`);
-    }
   });
 });
 
@@ -237,7 +219,7 @@ describe("validateRequest", () => {
 
 describe("parsePiCmd", () => {
   it("defaults to pi and takes a JSON string array", () => {
-    for (const raw of [undefined, " \t "]) assert.deepEqual(parsePiCmd(raw), { ok: true, cmd: ["pi"] });
+    assert.deepEqual(parsePiCmd(undefined), { ok: true, cmd: ["pi"] });
     assert.deepEqual(parsePiCmd('["node","/x.mjs"]'), { ok: true, cmd: ["node", "/x.mjs"] });
     for (const raw of ["pi --x", "[]", "[1]", '["  "]', '{"a":1}']) {
       assert.equal(parsePiCmd(raw).ok, false, raw);
@@ -466,7 +448,7 @@ describe("readSetting", () => {
 
 describe("parseCount", () => {
   it("takes an integer in range, and the fallback without a warning when unset", () => {
-    for (const [raw, value] of [[undefined, 7], ["0", 0], ["10", 10], [" 3 ", 3]] as const) {
+    for (const [raw, value] of [[undefined, 7], ["0", 0], ["10", 10]] as const) {
       assert.deepEqual(parseCount(raw, 7, 0, 10), { value }, String(raw));
     }
   });

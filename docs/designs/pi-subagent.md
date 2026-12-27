@@ -472,7 +472,7 @@ default.
 | `pi_cmd` | `["pi"]` | JSON array: the command that starts pi. The server adds its flags. A wrapper script must use `exec`, so that signals reach pi. |
 | `idle_processes` | `1` | Idle pi processes to keep per MCP server; an integer from 0 |
 | `idle_ms` | `600000` | Time until an idle process stops; an integer from 1 to 2147483647 |
-| `review_skill` | none | Skill for `review` calls that name none |
+| `review_skill` | none | Skill for `review` calls that name none. A name that pi cannot load gives `invalid_request`. |
 | `log_file` | none | JSON-lines log of starts, stops, durations and error codes; never prompts |
 
 ### Client entries
@@ -704,8 +704,6 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
      unknown names, so `validateRequest` checks only the values. Add the
      `session_id` pattern from "Sessions after a server restart". The runner
      checks the directory, because that needs the file system.
-   * `resolveSkill`: `review_skill` applies only if the call itself has
-     `task_type: review`. The session record then needs no task type.
    * `parseJsonReply`: also accept a code fence without the word `json`.
      LFM3-1.7B put 3 of 6 plain replies in such a fence (tested).
    * `piArgs({mode, denyExec, session})`: return the flags from the table in

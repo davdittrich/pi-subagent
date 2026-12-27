@@ -284,7 +284,7 @@ sets the options, so the environment variable is the only way to set one.
 | `pi_cmd` | `PI_SUBAGENT_PI_CMD` | `["pi"]` | JSON array: the command that starts pi. The server adds its flags. A wrapper script must use `exec`, so that signals reach pi. |
 | `idle_processes` | `PI_SUBAGENT_IDLE_PROCESSES` | `1` | Idle pi processes to keep per MCP server. An integer from 0. |
 | `idle_ms` | `PI_SUBAGENT_IDLE_MS` | `600000` | Time until an idle process stops. An integer from 1 to 2147483647. |
-| `review_skill` | `PI_SUBAGENT_REVIEW_SKILL` | none | Skill for `review` calls that name none. |
+| `review_skill` | `PI_SUBAGENT_REVIEW_SKILL` | none | Skill for `review` calls that name none. A name that pi cannot load gives `invalid_request`. |
 | `log_file` | `PI_SUBAGENT_LOG_FILE` | none | JSON-lines log of starts, stops, durations and error codes. It never holds prompts. |
 
 ## Differences from qwen_run

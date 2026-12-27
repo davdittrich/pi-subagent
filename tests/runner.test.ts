@@ -139,6 +139,22 @@ describe("contract", { concurrency: 4 }, () => {
       assert.equal(prompts()[1], "two");
     }));
 
+  it("refuses a review whose review_skill pi cannot load, and leaves other calls alone", TEST, async () => {
+    for (const setting of ["/fake-skill", "two words", "demo"]) {
+      await withServer({ PI_SUBAGENT_REVIEW_SKILL: setting }, async ({ ok, fails, prompts }) => {
+        const error = await fails({ task_type: "review" }, "invalid_request");
+        const start = `SKILL_NOT_FOUND: pi has no skill "${setting}". Available skills: fake-skill.`;
+        assert.ok(error.message.startsWith(start), error.message);
+        assert.deepEqual(prompts(), []);
+        await ok({ task_type: "review", skill: "fake-skill" });
+        assert.match(prompts()[0]!, /^\/skill:fake-skill /);
+        for (const args of [{ task_type: "search" }, { task_type: "code" }, {}]) await ok(args);
+        assert.equal(prompts().length, 4);
+        assert.doesNotMatch(prompts().slice(1).join("\n"), /\/skill:/);
+      });
+    }
+  });
+
   it("never approves project folders for pi", TEST, () =>
     withServer({}, async ({ ok, starts }) => {
       await ok({});

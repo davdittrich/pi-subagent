@@ -537,8 +537,9 @@ class RpcProcess implements PiProcess {
 
   private async checkSkill(skill: string): Promise<void> {
     const { commands } = await this.command("get_commands");
-    const skills = (commands as Array<{ name: string }>)
-      .filter(({ name }) => name.startsWith("skill:"))
+    const skills = (commands as Array<{ name: string; source: string }>)
+      // pi ends the name in /skill: at the first space, so it cannot load a name with one.
+      .filter(({ name, source }) => source === "skill" && name.startsWith("skill:") && !name.includes(" "))
       .map(({ name }) => name.slice("skill:".length));
     if (skills.includes(skill)) return;
     throw new Failed({

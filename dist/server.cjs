@@ -36675,11 +36675,6 @@ var DEPTH_HINT = "Do the task yourself. pi_run cannot run inside pi_run.";
 var DIGEST_CONTRACT = "\n\n---\nOUTPUT CONTRACT (digest): Return ONLY a compressed digest \u2014 key findings, decisions, and file:line references. Do NOT echo file contents or restate the input. Omit preamble and narration.\n";
 var SKILL_NAME = /^[A-Za-z0-9_.:-]{1,100}$/;
 var SESSION_ID = /^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$/;
-function resolveSkill(requested, envReviewSkill, taskTypeExplicit) {
-  if (requested) return requested;
-  const fallback = envReviewSkill?.trim();
-  return taskTypeExplicit === "review" && fallback && SKILL_NAME.test(fallback) ? fallback : void 0;
-}
 function appendOutputContract(prompt, digest, jsonSchema) {
   let out = digest ? prompt + DIGEST_CONTRACT : prompt;
   if (jsonSchema) {
@@ -36811,7 +36806,7 @@ function validateRequest(input2) {
   };
 }
 function parsePiCmd(raw) {
-  if (raw === void 0 || raw.trim().length === 0) {
+  if (raw === void 0) {
     return { ok: true, cmd: ["pi"] };
   }
   let parsed;
@@ -36914,13 +36909,12 @@ function readSetting(name, env = process.env) {
   return env[`PI_SUBAGENT_${name}`]?.trim() || void 0;
 }
 function parseCount(raw, fallback, min, max) {
-  const text = raw?.trim();
-  if (!text) return { value: fallback };
-  const value = Number(text);
-  if (/^\d+$/.test(text) && value >= min && value <= max) return { value };
+  if (raw === void 0) return { value: fallback };
+  const value = Number(raw);
+  if (/^\d+$/.test(raw) && value >= min && value <= max) return { value };
   return {
     value: fallback,
-    warning: `"${clip(text, 100)}" is not an integer from ${min} to ${max}; using ${fallback}.`
+    warning: `"${clip(raw, 100)}" is not an integer from ${min} to ${max}; using ${fallback}.`
   };
 }
 function sessionMode(a) {
@@ -37375,7 +37369,7 @@ var RpcProcess = class {
   }
   async checkSkill(skill) {
     const { commands } = await this.command("get_commands");
-    const skills = commands.filter(({ name }) => name.startsWith("skill:")).map(({ name }) => name.slice("skill:".length));
+    const skills = commands.filter(({ name, source }) => source === "skill" && name.startsWith("skill:") && !name.includes(" ")).map(({ name }) => name.slice("skill:".length));
     if (skills.includes(skill)) return;
     throw new Failed({
       kind: "invalid",
@@ -37609,7 +37603,7 @@ var PiRunner = class {
       const refusal = await this.getProcess(call, mode);
       if (refusal) return refusal;
       const live = call.live;
-      const skill = resolveSkill(req.skill, readSetting("REVIEW_SKILL"), req.taskTypeExplicit);
+      const skill = req.skill ?? (req.taskTypeExplicit === "review" ? readSetting("REVIEW_SKILL") : void 0);
       const request = { sessionId: req.sessionId, model: req.model, thinking: req.thoughtLevel, skill };
       const state = await raceAbort(signal, live.pi.setup(request));
       if ("kind" in state) {
