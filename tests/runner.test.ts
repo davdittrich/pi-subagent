@@ -251,6 +251,12 @@ describe("results", { concurrency: 4 }, () => {
       assert.deepEqual(JSON.parse(endless.partial_response), good.structured_output);
     }));
 
+  it("refuses a reply with a number that JSON cannot hold", TEST, () =>
+    withServer({}, async ({ fails }) => {
+      const error = await fails({ prompt: "[[fake:infinite]]", json_schema: { type: "object" } }, "schema_mismatch");
+      assert.equal(error.partial_response, '{"a":[1e309]}');
+    }));
+
   it("answers later calls after a usage with a field named __proto__", TEST, () =>
     withServer({}, async ({ ok }) => {
       const { session_id, usage } = await ok({ prompt: "[[fake:odd_usage]]" });

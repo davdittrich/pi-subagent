@@ -41,6 +41,7 @@
 //   leak_usage      FAKE_PI_API_KEY as a nested field name in the usage
 //   leak_tool       a tool named FAKE_PI_API_KEY that succeeds, then one that fails, then the reply
 //   odd_usage       usage fields named like the parts of every object: __proto__ and constructor
+//   infinite        the JSON reply {"a":[1e309]}
 //   deep            a JSON reply of 5000 nested lists
 //   touch_file      the session file changes 100 ms after the turn
 //   retry           a message that ends in an error, then the reply
@@ -278,6 +279,7 @@ const RUNS = {
     await message("one", "stop", { usage: { a: 1, b: { c: 1 } } });
     await message("two", "stop", { usage: { a: { c: 2 }, b: 2 } });
   },
+  infinite: () => message('{"a":[1e309]}'),
   deep: () => message("[".repeat(5000) + "]".repeat(5000)),
   leak_tool: async () => {
     await message("", "toolUse");

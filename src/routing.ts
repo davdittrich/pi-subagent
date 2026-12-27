@@ -163,12 +163,27 @@ export function parseJsonReply(text: string): unknown | undefined {
   }
 }
 
+/** JSON.parse reads 1e309 as Infinity, which passes as a number and then leaves the server as null. */
+function hasInfinity(value: unknown): boolean {
+  // No recursion, which would fail on a deep reply.
+  const open = [value];
+  while (open.length > 0) {
+    const item = open.pop();
+    if (item === Infinity || item === -Infinity) return true;
+    if (item !== null && typeof item === "object") for (const inner of Object.values(item)) open.push(inner);
+  }
+  return false;
+}
+
 export function checkJsonReply(
   text: string,
   validate: NonNullable<ValidatedRequest["json"]>["validate"],
 ): { ok: true; value: unknown } | { ok: false; message: string } {
   const value = parseJsonReply(text);
-  const problem = value === undefined ? "reply is not JSON" : validate(value);
+  const problem =
+    value === undefined ? "reply is not JSON"
+    : hasInfinity(value) ? "reply has a number that is too large"
+    : validate(value);
   if (problem === null) return { ok: true, value };
   return { ok: false, message: problem };
 }

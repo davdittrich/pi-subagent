@@ -38022,9 +38022,18 @@ function parseJsonReply(text) {
     return void 0;
   }
 }
+function hasInfinity(value) {
+  const open2 = [value];
+  while (open2.length > 0) {
+    const item = open2.pop();
+    if (item === Infinity || item === -Infinity) return true;
+    if (item !== null && typeof item === "object") for (const inner of Object.values(item)) open2.push(inner);
+  }
+  return false;
+}
 function checkJsonReply(text, validate2) {
   const value = parseJsonReply(text);
-  const problem = value === void 0 ? "reply is not JSON" : validate2(value);
+  const problem = value === void 0 ? "reply is not JSON" : hasInfinity(value) ? "reply has a number that is too large" : validate2(value);
   if (problem === null) return { ok: true, value };
   return { ok: false, message: problem };
 }

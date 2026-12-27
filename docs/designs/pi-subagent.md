@@ -473,10 +473,11 @@ its own dialect, such as `minLength: -1`. It checks this only for draft-07,
 draft-04, draft-06 or an unknown dialect. It refuses a schema with `$async`,
 because such a check returns a promise and not a result. A check that cannot
 finish, for example of a schema that refers to itself without an end, counts as
-failed. A failed check gives `schema_mismatch`, also after a cut-off, empty or
-handled reply. A reply without text, a cancelled dialog, and a thinking level
-requested from a model that has none add a warning. `auth_method` is always
-`configured`.
+failed. So does a reply with a number above the range of a double, such as
+`1e309`, because JSON could return it only as `null`. A failed check gives
+`schema_mismatch`, also after a cut-off, empty or handled reply. A reply without
+text, a cancelled dialog, and a thinking level requested from a model that has
+none add a warning. `auth_method` is always `configured`.
 
 ### Errors
 
