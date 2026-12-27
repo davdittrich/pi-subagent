@@ -231,6 +231,7 @@ export class PiRunner {
       if (
         live &&
         this.unpool(live) &&
+        live.pi.running &&
         live.flags === flags &&
         stampOf(known.file) === known.stamp &&
         isUsableDir(cwd)
@@ -262,7 +263,7 @@ export class PiRunner {
 
   /** Makes a process idle. False if it has ended or the server is shutting down. */
   private pool(live: Live): boolean {
-    if (this.shuttingDown || !this.processes.has(live)) return false;
+    if (this.shuttingDown || !live.pi.running) return false;
     this.idle.add(live);
     live.idleTimer = setTimeout(() => void this.stop(live), this.idleMs);
     for (const longest of this.idle) {

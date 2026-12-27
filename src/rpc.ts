@@ -87,6 +87,8 @@ export interface Exit {
 /** One pi process. Setup and turn return every outcome as a value; they must not overlap. */
 export interface PiProcess {
   readonly pid: number | undefined;
+  /** False from the end of pi on. `exited` can resolve later, because it first waits for the rest of the output. */
+  readonly running: boolean;
   readonly exited: Promise<Exit>;
   /** Sends no command if the state is known and nothing is requested. */
   setup(request: Setup): Promise<State | Failure>;
@@ -106,6 +108,7 @@ export function start(cmd: string[], args: string[], cwd: string, limits: Partia
     const error = err as NodeJS.ErrnoException;
     return {
       pid: undefined,
+      running: false,
       exited: Promise.resolve({ error, code: null, output: "" }),
       setup: async () => ({ kind: "spawn", text: error.message }),
       turn: async () => {
@@ -383,6 +386,10 @@ class RpcProcess implements PiProcess {
     this.child.stdin.on("error", () => {});
     this.child.stderr.on("data", (chunk: Buffer) => this.keepOutput(chunk));
     this.child.stdout.on("data", (chunk: Buffer) => this.readChunk(chunk));
+  }
+
+  get running(): boolean {
+    return this.child.exitCode === null && this.child.signalCode === null;
   }
 
   async setup(request: Setup): Promise<State | Failure> {

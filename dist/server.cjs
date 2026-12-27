@@ -36993,6 +36993,7 @@ function start(cmd, args, cwd, limits = {}) {
     const error62 = err;
     return {
       pid: void 0,
+      running: false,
       exited: Promise.resolve({ error: error62, code: null, output: "" }),
       setup: async () => ({ kind: "spawn", text: error62.message }),
       turn: async () => {
@@ -37236,6 +37237,9 @@ var RpcProcess = class {
     });
     this.child.stderr.on("data", (chunk) => this.keepOutput(chunk));
     this.child.stdout.on("data", (chunk) => this.readChunk(chunk));
+  }
+  get running() {
+    return this.child.exitCode === null && this.child.signalCode === null;
   }
   async setup(request) {
     try {
@@ -37668,7 +37672,7 @@ var PiRunner = class {
     const flags = piArgs({ mode, denyExec }).join(" ");
     if (known) {
       const live2 = [...this.processes].find(({ sessionId }) => sessionId === known.id);
-      if (live2 && this.unpool(live2) && live2.flags === flags && stampOf(known.file) === known.stamp && isUsableDir(cwd)) {
+      if (live2 && this.unpool(live2) && live2.pi.running && live2.flags === flags && stampOf(known.file) === known.stamp && isUsableDir(cwd)) {
         call.live = live2;
         return;
       }
@@ -37692,7 +37696,7 @@ var PiRunner = class {
   }
   /** Makes a process idle. False if it has ended or the server is shutting down. */
   pool(live) {
-    if (this.shuttingDown || !this.processes.has(live)) return false;
+    if (this.shuttingDown || !live.pi.running) return false;
     this.idle.add(live);
     live.idleTimer = setTimeout(() => void this.stop(live), this.idleMs);
     for (const longest of this.idle) {

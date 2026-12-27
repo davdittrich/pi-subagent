@@ -12,6 +12,7 @@
 //   ignore_term     does not end on SIGTERM
 //   no_file         names a session file but never writes it
 //   no_model        get_state has no model until set_model
+//   hold_stdout     in a new session, starts a child, logged as {child}, that keeps stdout open until 1 s after pi ended
 //
 // A marker [[fake:NAME]] in the prompt selects the turn; without one the reply is "fake reply":
 //   length, error, aborted, deferred   one message "fake reply" with this stopReason
@@ -42,6 +43,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { spawn } from "node:child_process";
 
 const { FAKE_PI_LOG, FAKE_PI_SESSIONS } = process.env;
 const flags = new Set((process.env.FAKE_PI ?? "").split(","));
@@ -112,6 +114,10 @@ if (session?.includes("/")) {
     process.exit(1);
   }
   sessionId = session;
+}
+if (flags.has("hold_stdout") && !session) {
+  const script = 'process.stdin.resume().on("end", () => setTimeout(() => {}, 1000))';
+  log({ child: spawn(process.execPath, ["-e", script], { stdio: ["pipe", "inherit", "ignore"] }).pid });
 }
 if (FAKE_PI_SESSIONS) sessionFile ??= path.join(FAKE_PI_SESSIONS, `${sessionId}.jsonl`);
 

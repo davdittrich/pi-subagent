@@ -364,6 +364,20 @@ describe("idle pool", { concurrency: 4 }, () => {
       assert.equal(starts().length, 2);
       assert.deepEqual(stops().map((l) => [l.session_id, l.error_code]), [[session_id, "protocol_error"]]);
     }));
+
+  it("restarts the session of a process that ended while its output is still open", TEST, () =>
+    withServer({ FAKE_PI: "hold_stdout" }, async ({ dir, ok, starts }) => {
+      const { session_id } = await ok({});
+      const pid = starts()[0]!.pid;
+      const { child } = records(path.join(dir, "fake.log")).find((r) => r.child);
+      process.kill(pid, "SIGKILL");
+      // A zombie does not count: the server must have collected the process.
+      await until("the end of pi", () => !fs.existsSync(`/proc/${pid}`));
+      assert.ok(alive(child));
+      assert.equal((await ok({ session_id })).session_id, session_id);
+      assert.equal(starts().length, 2);
+      await until("the end of the child", () => !alive(child));
+    }));
 });
 
 describe("sessions", { concurrency: 4 }, () => {
