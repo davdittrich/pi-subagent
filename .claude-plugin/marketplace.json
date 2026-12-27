@@ -1,0 +1,14 @@
+{
+  "name": "pi-subagent",
+  "description": "pi subagents for Claude Code",
+  "owner": {
+    "name": "Dennis Alexis Valin Dittrich"
+  },
+  "plugins": [
+    {
+      "name": "pi-subagent",
+      "source": "./",
+      "description": "Run any pi model, mainly local ones, as multi-turn Claude Code subagents behind one MCP tool (pi_run)."
+    }
+  ]
+}

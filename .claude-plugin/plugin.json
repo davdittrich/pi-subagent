@@ -1,0 +1,70 @@
+{
+  "name": "pi-subagent",
+  "version": "0.1.0",
+  "description": "Run any pi model, mainly local ones, as multi-turn Claude Code subagents behind one MCP tool (pi_run).",
+  "author": {
+    "name": "Dennis Alexis Valin Dittrich"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/davdittrich/pi-subagent",
+  "repository": "https://github.com/davdittrich/pi-subagent",
+  "keywords": [
+    "pi",
+    "pi-coding-agent",
+    "local-models",
+    "subagent",
+    "mcp",
+    "claude-code",
+    "claude-code-plugin"
+  ],
+  "skills": [
+    "./skills/pi-subagent"
+  ],
+  "mcpServers": {
+    "pi-subagent": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/dist/server.cjs"
+      ],
+      "env": {
+        "PI_SUBAGENT_CFG_PI_CMD": "${user_config.pi_cmd}",
+        "PI_SUBAGENT_CFG_IDLE_PROCESSES": "${user_config.idle_processes}",
+        "PI_SUBAGENT_CFG_IDLE_MS": "${user_config.idle_ms}",
+        "PI_SUBAGENT_CFG_REVIEW_SKILL": "${user_config.review_skill}",
+        "PI_SUBAGENT_CFG_LOG_FILE": "${user_config.log_file}"
+      }
+    }
+  },
+  "userConfig": {
+    "pi_cmd": {
+      "type": "string",
+      "title": "pi command override",
+      "description": "JSON array: the command that starts pi; the server adds its flags. A wrapper script must use exec. Empty or inherit: use PI_SUBAGENT_PI_CMD, else [\"pi\"].",
+      "default": ""
+    },
+    "idle_processes": {
+      "type": "string",
+      "title": "Idle pi processes",
+      "description": "Idle pi processes to keep per MCP server, an integer from 0. 0 stops pi after each turn. Empty or inherit: use PI_SUBAGENT_IDLE_PROCESSES, else 1.",
+      "default": ""
+    },
+    "idle_ms": {
+      "type": "string",
+      "title": "Idle time (ms)",
+      "description": "Milliseconds until an idle pi process stops, 1 to 2147483647. Empty or inherit: use PI_SUBAGENT_IDLE_MS, else 600000.",
+      "default": ""
+    },
+    "review_skill": {
+      "type": "string",
+      "title": "Default review skill",
+      "description": "pi skill used on calls with task_type review that name no skill. Empty or inherit: use PI_SUBAGENT_REVIEW_SKILL, else none.",
+      "default": ""
+    },
+    "log_file": {
+      "type": "string",
+      "title": "Lifecycle log file",
+      "description": "Path of a JSON-lines event log; it never holds prompts. Empty or inherit: use PI_SUBAGENT_LOG_FILE, else no log.",
+      "default": ""
+    }
+  }
+}
