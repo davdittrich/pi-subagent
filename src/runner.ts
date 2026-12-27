@@ -4,7 +4,7 @@ import {
   checkJsonReply,
   classifyError,
   DEPTH_HINT,
-  ERROR_HINTS,
+  failed,
   parseCount,
   parsePiCmd,
   piArgs,
@@ -346,11 +346,6 @@ export class PiRunner {
       ? failed("timeout", `pi_run timed out after ${call.req.timeoutMs} ms.`, extra)
       : failed("protocol_error", "The client cancelled pi_run.", extra);
   }
-}
-
-function failed(error_code: ErrorCode, message: string, extra: Partial<PiRunError> = {}): PiRunResult {
-  const error = { error_code, message, hint: ERROR_HINTS[error_code], session_id: null, usage: null, duration_ms: 0 };
-  return { ok: false, error: { ...error, ...extra } };
 }
 
 async function raceAbort<T>(signal: AbortSignal, promise: Promise<T>): Promise<T> {

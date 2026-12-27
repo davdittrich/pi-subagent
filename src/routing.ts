@@ -115,6 +115,15 @@ export const ERROR_HINTS: Record<ErrorCode, string> = {
   schema_mismatch: "Follow up with session_id asking for JSON only.",
 };
 
+export function failed(
+  error_code: ErrorCode,
+  message: string,
+  extra: Partial<PiRunError> = {},
+): { ok: false; error: PiRunError } {
+  const error = { error_code, message, hint: ERROR_HINTS[error_code], session_id: null, usage: null, duration_ms: 0 };
+  return { ok: false, error: { ...error, ...extra } };
+}
+
 // invalid_request because PI_SUBAGENT_DEPTH is set: this server runs inside a delegated pi.
 export const DEPTH_HINT = "Do the task yourself. pi_run cannot run inside pi_run.";
 
@@ -178,36 +187,23 @@ const MAX_TIMEOUT_MS = 2_147_483_647;
 
 const VALID_TASK_TYPES = new Set<string>(["search", "review", "code"]);
 
-function invalidError(message: string): { ok: false; error: PiRunError } {
-  return {
-    ok: false,
-    error: {
-      error_code: "invalid_request",
-      message,
-      hint: ERROR_HINTS.invalid_request,
-      session_id: null,
-      usage: null,
-      duration_ms: 0,
-    },
-  };
-}
-
 export function validateRequest(
   raw: unknown,
 ): { ok: true; value: ValidatedRequest } | { ok: false; error: PiRunError } {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-    return invalidError("Request arguments must be an object.");
+    return failed("invalid_request", "Request arguments must be an object.");
   }
   const obj = raw as Record<string, unknown>;
 
   if (typeof obj.prompt !== "string" || obj.prompt.trim().length === 0) {
-    return invalidError("prompt must be a non-empty string.");
+    return failed("invalid_request", "prompt must be a non-empty string.");
   }
 
   let sessionId: string | undefined;
   if (obj.session_id !== undefined) {
     if (typeof obj.session_id !== "string" || !SESSION_ID.test(obj.session_id)) {
-      return invalidError(
+      return failed(
+        "invalid_request",
         "session_id must be letters, digits, '.', '_' or '-', with a letter or digit at both ends.",
       );
     }
@@ -220,7 +216,7 @@ export function validateRequest(
       typeof obj.task_type !== "string" ||
       !VALID_TASK_TYPES.has(obj.task_type)
     ) {
-      return invalidError("task_type must be one of: search, review, code.");
+      return failed("invalid_request", "task_type must be one of: search, review, code.");
     }
     taskTypeExplicit = obj.task_type as TaskType;
   }
@@ -228,7 +224,7 @@ export function validateRequest(
   let model: string | undefined;
   if (obj.model !== undefined) {
     if (typeof obj.model !== "string" || obj.model.trim().length === 0) {
-      return invalidError("model must be a non-empty string when set.");
+      return failed("invalid_request", "model must be a non-empty string when set.");
     }
     model = obj.model.trim();
   }
@@ -236,7 +232,7 @@ export function validateRequest(
   let thoughtLevel: string | undefined;
   if (obj.thought_level !== undefined) {
     if (typeof obj.thought_level !== "string" || obj.thought_level.trim().length === 0) {
-      return invalidError("thought_level must be a non-empty string when set.");
+      return failed("invalid_request", "thought_level must be a non-empty string when set.");
     }
     thoughtLevel = obj.thought_level;
   }
@@ -248,25 +244,25 @@ export function validateRequest(
       obj.cwd.trim().length === 0 ||
       !path.isAbsolute(obj.cwd)
     ) {
-      return invalidError("cwd must be a non-empty absolute path when set.");
+      return failed("invalid_request", "cwd must be a non-empty absolute path when set.");
     }
     cwdExplicit = path.resolve(obj.cwd);
   }
 
   if (obj.verbose !== undefined && typeof obj.verbose !== "boolean") {
-    return invalidError("verbose must be a boolean when set.");
+    return failed("invalid_request", "verbose must be a boolean when set.");
   }
   if (obj.deny_exec !== undefined && typeof obj.deny_exec !== "boolean") {
-    return invalidError("deny_exec must be a boolean when set.");
+    return failed("invalid_request", "deny_exec must be a boolean when set.");
   }
   if (obj.read_only !== undefined && typeof obj.read_only !== "boolean") {
-    return invalidError("read_only must be a boolean when set.");
+    return failed("invalid_request", "read_only must be a boolean when set.");
   }
   if (obj.digest !== undefined && typeof obj.digest !== "boolean") {
-    return invalidError("digest must be a boolean when set.");
+    return failed("invalid_request", "digest must be a boolean when set.");
   }
   if (obj.skill !== undefined && (typeof obj.skill !== "string" || !SKILL_NAME.test(obj.skill))) {
-    return invalidError("skill must match [A-Za-z0-9_.:-], 1-100 characters, when set.");
+    return failed("invalid_request", "skill must match [A-Za-z0-9_.:-], 1-100 characters, when set.");
   }
 
   let json: ValidatedRequest["json"];
@@ -276,13 +272,14 @@ export function validateRequest(
       obj.json_schema === null ||
       Array.isArray(obj.json_schema)
     ) {
-      return invalidError("json_schema must be an object when set.");
+      return failed("invalid_request", "json_schema must be an object when set.");
     }
     const schema = obj.json_schema as Record<string, unknown>;
     try {
       json = { schema, validate: new AjvJsonSchemaValidator().getValidator(schema) };
     } catch (e) {
-      return invalidError(
+      return failed(
+        "invalid_request",
         `json_schema is not a valid JSON Schema: ${(e as Error).message}`,
       );
     }
@@ -296,7 +293,8 @@ export function validateRequest(
       obj.timeout_ms < 1 ||
       obj.timeout_ms > MAX_TIMEOUT_MS
     ) {
-      return invalidError(
+      return failed(
+        "invalid_request",
         `timeout_ms must be an integer between 1 and ${MAX_TIMEOUT_MS}.`,
       );
     }
