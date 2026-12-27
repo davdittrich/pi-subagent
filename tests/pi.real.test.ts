@@ -31,7 +31,8 @@ const providers = (url: string, goneKey = "dummy"): Record<string, unknown> => {
       models: [
         { id: "mock-model" },
         { id: "think-model", name: "Deep Thinker", ...thinks },
-        { id: "think-b", ...thinks },
+        // Without "low", so pi changes that level when it switches to this model.
+        { id: "think-b", ...thinks, thinkingLevelMap: { low: null, max: "max" } },
       ],
     },
     twin: { baseUrl: url, api, apiKey: "dummy", models: [{ id: "mock-model" }] },
@@ -249,7 +250,7 @@ describe("pi_run against the real pi", { skip, concurrency: 4 }, () => {
         const first = await ok(client, w, { prompt: "one", model: "mock/think-model", thought_level: "low" });
         assert.equal(first.thought_level, "low");
         const session_id = first.session_id;
-        await fails(client, w, { prompt: "two", session_id, model: "mock/think-b", thought_level: "xhigh" }, "invalid_request");
+        await fails(client, w, { prompt: "two", session_id, model: "mock/think-b", thought_level: "low" }, "invalid_request");
         assert.equal(w.mock.requests.length, 1);
         const after = await ok(client, w, { prompt: "three", session_id });
         assert.equal(after.model, "mock/think-model");
