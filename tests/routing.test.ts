@@ -86,7 +86,7 @@ describe("appendOutputContract", () => {
 
 describe("parseJsonReply", () => {
   it("parses bare JSON and JSON in a fence with or without the word json", () => {
-    for (const text of ['{"c":1}', '```json\n{"c":1}\n```\n', '```\n{"c":1}\n```']) {
+    for (const text of ['{"c":1}', '```json\n{"c":1}\n```\n', '```\n{"c":1}\n```', '```json\n\u00a0{"c":1}\n```']) {
       assert.deepEqual(parseJsonReply(text), { c: 1 }, text);
     }
   });
@@ -95,6 +95,12 @@ describe("parseJsonReply", () => {
     for (const text of ["no json", "{broken", 'Here: {"c":1} done', '```python\n{"c":1}\n```']) {
       assert.equal(parseJsonReply(text), undefined, text);
     }
+  });
+
+  it("reads a fence with a long run of line breaks in linear time", () => {
+    const start = performance.now();
+    assert.equal(parseJsonReply("```json" + "\n".repeat(100_000) + "{"), undefined);
+    assert.ok(performance.now() - start < 1000);
   });
 });
 

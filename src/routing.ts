@@ -154,7 +154,8 @@ export function appendOutputContract(
 }
 
 export function parseJsonReply(text: string): unknown | undefined {
-  const t = text.trim().replace(/^```(?:json)?\s*\n?([\s\S]*?)\n?```$/, "$1");
+  // One group takes all, also the line breaks: a pattern that can split them in several ways needs quadratic time.
+  const t = text.trim().replace(/^```(?:json)?([\s\S]*)```$/, (_, body: string) => body.trim());
   try {
     return JSON.parse(t);
   } catch {

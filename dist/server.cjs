@@ -38012,7 +38012,7 @@ function appendOutputContract(prompt, digest, jsonSchema) {
   return out;
 }
 function parseJsonReply(text) {
-  const t = text.trim().replace(/^```(?:json)?\s*\n?([\s\S]*?)\n?```$/, "$1");
+  const t = text.trim().replace(/^```(?:json)?([\s\S]*)```$/, (_, body) => body.trim());
   try {
     return JSON.parse(t);
   } catch {
