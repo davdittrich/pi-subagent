@@ -501,6 +501,7 @@ describe("pi_run against the real pi", { skip, concurrency: 4 }, () => {
         assert.match(unknown.message, /No session found matching/);
         const moved = await fails(client, w, { prompt: "x", session_id, cwd: other }, "invalid_request");
         assert.match(moved.message, /Session found in different project/);
+        assert.match(moved.hint, /as cwd/);
         // pi itself accepts the first characters of an ID.
         await fails(client, w, { prompt: "x", session_id: session_id.slice(0, 8) }, "invalid_request");
         const started = w.starts().length;

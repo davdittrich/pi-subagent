@@ -204,7 +204,8 @@ prevents two pi processes from using one session.
 After a server restart, the server's records of the session are gone. The server
 then starts `pi --session <id>` in the given `cwd`. pi finds the session only if
 it belongs to that directory. If it does not, or the ID is unknown, the call gives
-`invalid_request` with pi's message.
+`invalid_request` with pi's message. For another directory, that message names
+the `cwd` to pass.
 
 `session_id` is `null` in the result if pi stored no session.
 

@@ -631,7 +631,10 @@ export function classifyError(failure: Failure): { error_code: ErrorCode; hint: 
   const as = (error_code: ErrorCode, hint = ERROR_HINTS[error_code]) => ({ error_code, hint });
   switch (failure.kind) {
     case "invalid":
+      return as("invalid_request");
     case "session":
+      // pi's message ends with the directory of the session.
+      if (failure.text.startsWith("Session found in different project")) return as("invalid_request", "Pass this directory as cwd.");
       return as("invalid_request");
     case "no_model":
       return as("model_not_found");

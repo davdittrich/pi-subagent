@@ -38328,7 +38328,9 @@ function classifyError(failure2) {
   const as = (error_code, hint = ERROR_HINTS[error_code]) => ({ error_code, hint });
   switch (failure2.kind) {
     case "invalid":
+      return as("invalid_request");
     case "session":
+      if (failure2.text.startsWith("Session found in different project")) return as("invalid_request", "Pass this directory as cwd.");
       return as("invalid_request");
     case "no_model":
       return as("model_not_found");
