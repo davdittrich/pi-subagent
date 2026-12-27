@@ -14,7 +14,7 @@ export const fakePiPath = path.join(repoRoot, "tests", "fake-pi.mjs");
 export const fakePiCmd = (): string[] => [process.execPath, fakePiPath];
 
 // The developer's environment is copied without its settings and credentials, so no test depends on the machine.
-// The server starts the fake pi, unless a test sets PI_SUBAGENT_PI_CMD to "" for the installed one.
+// The server starts the fake pi, unless a test sets its own PI_SUBAGENT_PI_CMD, as the tests of the installed pi do.
 export async function withMcpClient<T>(
   extraEnv: Record<string, string>,
   fn: (client: Client, transport: StdioClientTransport) => Promise<T>,
