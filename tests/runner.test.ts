@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { parseToolJson, withMcpClient, withTmpDir } from "./mcp-helper.js";
+import { alive, parseToolJson, sleep, until, withMcpClient, withTmpDir } from "./mcp-helper.js";
 
 type Args = Record<string, unknown>;
 type Result = Record<string, any>;
@@ -26,27 +26,8 @@ interface World {
   log: () => LogLine[];
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 const records = (file: string): any[] =>
   fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : [];
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function until(what: string, check: () => boolean, ms = 5000): Promise<void> {
-  const end = Date.now() + ms;
-  while (!check()) {
-    assert.ok(Date.now() < end, `${what} did not happen within ${ms} ms`);
-    await sleep(10);
-  }
-}
 
 async function serve(dir: string, env: Record<string, string>, fn: (w: World) => Promise<void>): Promise<void> {
   const fakeLog = path.join(dir, "fake.log");

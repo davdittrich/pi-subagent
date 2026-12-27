@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { fakePiCmd, withTmpDir } from "./mcp-helper.js";
+import { alive, fakePiCmd, sleep, withTmpDir } from "./mcp-helper.js";
 import type { Failure } from "../src/routing.js";
 import { start, type Limits, type PiProcess, type ProgressInfo, type State, type TurnResult } from "../src/rpc.js";
 
@@ -76,15 +76,6 @@ async function abortedTurn(pi: PiProcess, prompt: string, afterMs?: number): Pro
   });
   return { result, ms: Date.now() - abortedAt };
 }
-
-const isGone = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return false;
-  } catch {
-    return true;
-  }
-};
 
 const USAGE = {
   input: 10,
@@ -189,14 +180,14 @@ describe("start and exit", { concurrency: true }, () => {
       await Promise.all([pi.stop(), pi.stop()]);
       const ms = Date.now() - begin;
       assert.ok(ms >= 300 && ms < 1500, `took ${ms} ms`);
-      assert.ok(isGone(pi.pid!));
+      assert.ok(!alive(pi.pid!));
       assert.equal((await pi.exited).code, null);
     }));
 
   it("sends a second SIGTERM before SIGKILL", async () => {
     const script = 'let n = 0; process.on("SIGTERM", () => ++n === 2 && process.exit(42)); console.log("up"); setInterval(() => {}, 1000)';
     const pi = start([process.execPath, "-e", script], [], "/", { termMs: 200, killMs: 5000 });
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await sleep(500);
     await pi.stop();
     assert.equal((await pi.exited).code, 42);
   });

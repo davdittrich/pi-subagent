@@ -50,6 +50,25 @@ export function parseToolJson(
   return JSON.parse(content[0]!.text) as Record<string, unknown>;
 }
 
+export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export function alive(pid: number): boolean {
+  try {
+    // A zombie has ended: only its parent has not collected it yet.
+    return !/^\d+ \(.*\) Z/s.test(fs.readFileSync(`/proc/${pid}/stat`, "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+export async function until(what: string, check: () => boolean, ms = 5000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!check()) {
+    assert.ok(Date.now() < end, `${what} did not happen within ${ms} ms`);
+    await sleep(10);
+  }
+}
+
 // A fresh temp directory for fn, removed when fn settles.
 export async function withTmpDir<T>(prefix: string, fn: (dir: string) => Promise<T>): Promise<T> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));

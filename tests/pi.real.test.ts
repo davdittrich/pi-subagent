@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { parseToolJson, withMcpClient, withTmpDir } from "./mcp-helper.js";
+import { alive, parseToolJson, sleep, until, withMcpClient, withTmpDir } from "./mcp-helper.js";
 // @ts-expect-error plain .mjs without types
 import { startMock } from "./mock-openai.mjs";
 
@@ -93,25 +93,6 @@ interface World {
 
 const lines = (file: string): string[] => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean) : []);
 
-function alive(pid: number): boolean {
-  try {
-    // A zombie has ended: only its parent has not collected it yet.
-    return !/^\d+ \(.*\) Z/s.test(fs.readFileSync(`/proc/${pid}/stat`, "utf8"));
-  } catch {
-    return false;
-  }
-}
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-async function until(what: string, check: () => boolean, ms = 10_000): Promise<void> {
-  const end = Date.now() + ms;
-  while (!check()) {
-    assert.ok(Date.now() < end, `${what} did not happen within ${ms} ms`);
-    await sleep(20);
-  }
-}
-
 async function inWorld(
   opts: { settings?: Record<string, unknown>; onRequest?: (r: MockRequest) => unknown },
   fn: (w: World) => Promise<void>,
@@ -185,7 +166,7 @@ async function whileRunning(running: Promise<unknown>, what: string, check: () =
     (r) => (ended = JSON.stringify(r)),
     (e) => (ended = String(e)),
   );
-  await until(what, () => check() || ended !== undefined);
+  await until(what, () => check() || ended !== undefined, 10_000);
   assert.ok(check(), `the call ended before ${what}: ${ended}`);
 }
 
@@ -415,7 +396,7 @@ describe("pi_run against the real pi", { skip, concurrency: 4 }, () => {
         w.agentFile("settings.json", { defaultProvider: "mock", defaultModel: "mock-model", defaultTools: ["read"] });
         const { session_id } = await offered({});
         process.kill(w.starts().at(-1)!.pid);
-        await until("the end of pi", () => !alive(w.starts().at(-1)!.pid));
+        await until("the end of pi", () => !alive(w.starts().at(-1)!.pid), 10_000);
         assert.deepEqual((await offered({ session_id })).tools, ["read"]);
       }),
     ));
@@ -496,7 +477,7 @@ describe("pi_run against the real pi", { skip, concurrency: 4 }, () => {
         w,
         async (client) => {
           const { session_id } = await ok(client, w, { prompt: "remember MARKER_ONE" });
-          await until("the idle stop", () => !alive(w.starts()[0]!.pid));
+          await until("the idle stop", () => !alive(w.starts()[0]!.pid), 10_000);
           const after = await ok(client, w, { prompt: "two", session_id });
           assert.equal(after.session_id, session_id);
           assert.equal(w.starts().length, 2);
@@ -576,7 +557,7 @@ describe("pi_run against the real pi", { skip, concurrency: 4 }, () => {
         assert.equal(w.mock.requests[1]!.closed, false);
         abort.abort();
         await assert.rejects(running);
-        await until("the end of the model request", () => w.mock.requests[1]!.closed);
+        await until("the end of the model request", () => w.mock.requests[1]!.closed, 10_000);
         // The server can still be finishing the cancelled turn.
         let next = await call(client, w, { prompt: "three", session_id });
         for (let i = 0; i < 100 && next.result.error_code === "session_busy"; i++) {
