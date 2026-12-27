@@ -186,6 +186,8 @@ level of its session.
 
 A follow-up with `model` that is cancelled or times out just before its prompt can
 leave the session on that model. The result of the next call names the model.
+A follow-up with `model` that is refused for its `thought_level` does the same if
+the session's own model is no longer available.
 
 ## Sessions
 
