@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { z } from "zod";
+import { piRunInput } from "./routing.js";
 import type { ProgressInfo } from "./rpc.js";
 import { PiRunner } from "./runner.js";
 import pkg from "../package.json" with { type: "json" };
@@ -18,85 +18,7 @@ server.registerTool(
     title: "Run pi Subagent",
     description:
       "Run a subagent on any model configured in pi, mainly local ones. A read-write session (task_type code, the default) runs shell commands and edits files without asking, also outside cwd. deny_exec removes pi's built-in shell tools. A read-only session (search, review or read_only: true) removes pi's built-in shell, edit and write tools only: the user's pi extensions and MCP tools still run and can write. This is not a sandbox. An unknown session_id (for example after a server restart) runs read-only unless the call sets task_type or read_only. Reuse session_id for follow-ups.",
-    inputSchema: {
-      prompt: z
-        .string()
-        .describe(
-          "Task for the subagent (non-empty).",
-        ),
-      session_id: z
-        .string()
-        .optional()
-        .describe(
-          "Omit for a new session. Pass the id of an earlier result to continue it.",
-        ),
-      task_type: z
-        .string()
-        .optional()
-        .describe(
-          "search | review | code. search and review run read-only, code runs read-write. Default of a new session: code.",
-        ),
-      model: z
-        .string()
-        .optional()
-        .describe(
-          "provider/id, an exact id or name, or a unique case-insensitive part of one. Omit it to keep the session's model; a new session uses pi's default. An unknown or ambiguous value returns model_not_found with the live models.",
-        ),
-      thought_level: z
-        .string()
-        .optional()
-        .describe(
-          "pi thinking level from this turn on, such as off, low or high. The model must support it. Omit it to keep the current one.",
-        ),
-      cwd: z
-        .string()
-        .optional()
-        .describe(
-          "Absolute path of an existing directory, for a new session. Default: the server's directory.",
-        ),
-      verbose: z
-        .boolean()
-        .optional()
-        .describe(
-          "Also return tool_calls (default: false).",
-        ),
-      read_only: z
-        .boolean()
-        .optional()
-        .describe(
-          "true: read-only session. false: read-write session. Omit it to follow task_type, else the session's mode.",
-        ),
-      deny_exec: z
-        .boolean()
-        .optional()
-        .describe(
-          "true: remove the built-in shell tools for this call. Repeat it in each follow-up.",
-        ),
-      digest: z
-        .boolean()
-        .optional()
-        .describe(
-          "Ask for a short list of findings with file:line.",
-        ),
-      skill: z
-        .string()
-        .optional()
-        .describe(
-          "Name of a pi skill to load. An unknown name returns invalid_request with the available skills. A review call defaults to the review_skill setting.",
-        ),
-      json_schema: z
-        .record(z.string(), z.unknown())
-        .optional()
-        .describe(
-          "JSON Schema that the reply must match; the parsed value is in structured_output, else the error is schema_mismatch.",
-        ),
-      timeout_ms: z
-        .number()
-        .optional()
-        .describe(
-          "Time limit of the turn in milliseconds (integer 1..2147483647). Local models can be slow. On timeout, partial_response holds the text so far.",
-        ),
-    },
+    inputSchema: piRunInput,
   },
   async (args, extra) => {
     const progressToken = extra._meta?.progressToken;

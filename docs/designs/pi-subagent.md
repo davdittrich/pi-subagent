@@ -449,9 +449,10 @@ The codes are those of `qwen-subagent`, with `pi_missing` for `qwen_missing`.
 | Cancel by the client, server shutdown, malformed `pi_cmd` | `protocol_error` |
 | Model server unreachable, prompt rejected by pi, pi exit, oversized record or reply, other failures | `protocol_error` |
 
-The MCP SDK checks the types of the arguments before `pi_run` sees them. A missing
-`prompt` or an argument of the wrong type, such as `read_only: "yes"`, thus gives
-no error object. The result has `isError` and the plain text
+The MCP SDK checks the names and types of the arguments before `pi_run` sees them.
+A missing `prompt`, an unknown name such as `readOnly`, or a wrong type such as
+`read_only: "yes"` thus gives no error object. The result has `isError` and the
+plain text
 `MCP error -32602: Input validation error: …`, as in the sibling.
 
 `timeout`, a model error and a pi exit also return the partial text. `usage`
@@ -698,9 +699,11 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
        yourself. pi_run cannot run inside pi_run."
    * `refusalWarning`: name the cancelled dialogs instead of refused
      permissions.
-   * Request validation: add the `session_id` pattern from "Sessions after a
-     server restart". The runner checks the directory, because that needs the
-     file system.
+   * Request validation: `piRunInput` is the only schema of the arguments, and
+     `PiRunInput` is its type. The MCP SDK uses it to refuse wrong types and
+     unknown names, so `validateRequest` checks only the values. Add the
+     `session_id` pattern from "Sessions after a server restart". The runner
+     checks the directory, because that needs the file system.
    * `resolveSkill`: `review_skill` applies only if the call itself has
      `task_type: review`. The session record then needs no task type.
    * `parseJsonReply`: also accept a code fence without the word `json`.

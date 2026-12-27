@@ -83,4 +83,7 @@ Local models are slow and need narrow tasks. Every call should:
 - `protocol_error`: cancel by the client, server shutdown, malformed `pi_cmd`,
   or another failure such as an unreachable model server or a pi exit.
 
+An unknown parameter name or a wrong type gives a plain MCP error, not an error
+object.
+
 `timeout`, a model error and a pi exit also return the partial text.

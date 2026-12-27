@@ -546,6 +546,27 @@ describe("errors", { concurrency: 4 }, () => {
       assert.equal(starts().length, 0);
     }));
 
+  it("refuses an unknown key and a wrong type before pi starts", TEST, () =>
+    withServer({}, async ({ client, starts }) => {
+      const text = ["prompt", "session_id", "task_type", "model", "thought_level", "cwd", "skill"];
+      const other = ["verbose", "read_only", "deny_exec", "digest", "timeout_ms"];
+      const rows: Array<[Args, RegExp]> = [
+        [{ readOnly: true }, /Unrecognized key.*readOnly/],
+        [{ sessionId: "zz" }, /Unrecognized key.*sessionId/],
+        ...text.map((name): [Args, RegExp] => [{ [name]: 1 }, new RegExp(`\\b${name}\\b`)]),
+        ...other.map((name): [Args, RegExp] => [{ [name]: "true" }, new RegExp(`\\b${name}\\b`)]),
+        [{ json_schema: [1] }, /\bjson_schema\b/],
+      ];
+      for (const [args, names] of rows) {
+        const res = await client.callTool({ name: "pi_run", arguments: { prompt: "hi", ...args } });
+        const message = (res.content as Array<{ text: string }>)[0]!.text;
+        assert.ok(res.isError, `${JSON.stringify(args)} was accepted: ${message}`);
+        assert.ok(message.startsWith("MCP error -32602: Input validation error:"), message);
+        assert.match(message, names);
+      }
+      assert.equal(starts().length, 0);
+    }));
+
   it("rejects a follow-up whose directory is gone", TEST, () =>
     withServer({ PI_SUBAGENT_IDLE_PROCESSES: "0" }, async ({ dir, ok, fails, starts }) => {
       const cwd = path.join(dir, "wd");

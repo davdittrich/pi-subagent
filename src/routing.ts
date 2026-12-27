@@ -1,5 +1,6 @@
 import path from "node:path";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
+import { z } from "zod";
 
 export type TaskType = "search" | "review" | "code";
 export type ErrorCode =
@@ -187,96 +188,121 @@ const MAX_TIMEOUT_MS = 2_147_483_647;
 
 const VALID_TASK_TYPES = new Set<string>(["search", "review", "code"]);
 
+/** The arguments of pi_run. The SDK refuses wrong types and unknown keys; validateRequest checks the values. */
+export const piRunInput = z.strictObject({
+  prompt: z
+    .string()
+    .describe(
+      "Task for the subagent (non-empty).",
+    ),
+  session_id: z
+    .string()
+    .optional()
+    .describe(
+      "Omit for a new session. Pass the id of an earlier result to continue it.",
+    ),
+  task_type: z
+    .string()
+    .optional()
+    .describe(
+      "search | review | code. search and review run read-only, code runs read-write. Default of a new session: code.",
+    ),
+  model: z
+    .string()
+    .optional()
+    .describe(
+      "provider/id, an exact id or name, or a unique case-insensitive part of one. Omit it to keep the session's model; a new session uses pi's default. An unknown or ambiguous value returns model_not_found with the live models.",
+    ),
+  thought_level: z
+    .string()
+    .optional()
+    .describe(
+      "pi thinking level from this turn on, such as off, low or high. The model must support it. Omit it to keep the current one.",
+    ),
+  cwd: z
+    .string()
+    .optional()
+    .describe(
+      "Absolute path of an existing directory, for a new session. Default: the server's directory.",
+    ),
+  verbose: z
+    .boolean()
+    .optional()
+    .describe(
+      "Also return tool_calls (default: false).",
+    ),
+  read_only: z
+    .boolean()
+    .optional()
+    .describe(
+      "true: read-only session. false: read-write session. Omit it to follow task_type, else the session's mode.",
+    ),
+  deny_exec: z
+    .boolean()
+    .optional()
+    .describe(
+      "true: remove the built-in shell tools for this call. Repeat it in each follow-up.",
+    ),
+  digest: z
+    .boolean()
+    .optional()
+    .describe(
+      "Ask for a short list of findings with file:line.",
+    ),
+  skill: z
+    .string()
+    .optional()
+    .describe(
+      "Name of a pi skill to load. An unknown name returns invalid_request with the available skills. A review call defaults to the review_skill setting.",
+    ),
+  json_schema: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe(
+      "JSON Schema that the reply must match; the parsed value is in structured_output, else the error is schema_mismatch.",
+    ),
+  timeout_ms: z
+    .number()
+    .optional()
+    .describe(
+      "Time limit of the turn in milliseconds (integer 1..2147483647). Local models can be slow. On timeout, partial_response holds the text so far.",
+    ),
+});
+export type PiRunInput = z.infer<typeof piRunInput>;
+
 export function validateRequest(
-  raw: unknown,
+  input: PiRunInput,
 ): { ok: true; value: ValidatedRequest } | { ok: false; error: PiRunError } {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-    return failed("invalid_request", "Request arguments must be an object.");
-  }
-  const obj = raw as Record<string, unknown>;
+  const { prompt, session_id, task_type, thought_level, skill, json_schema, timeout_ms } = input;
 
-  if (typeof obj.prompt !== "string" || obj.prompt.trim().length === 0) {
-    return failed("invalid_request", "prompt must be a non-empty string.");
+  if (!prompt.trim()) return failed("invalid_request", "prompt must be a non-empty string.");
+  if (session_id !== undefined && !SESSION_ID.test(session_id)) {
+    return failed(
+      "invalid_request",
+      "session_id must be letters, digits, '.', '_' or '-', with a letter or digit at both ends.",
+    );
   }
-
-  let sessionId: string | undefined;
-  if (obj.session_id !== undefined) {
-    if (typeof obj.session_id !== "string" || !SESSION_ID.test(obj.session_id)) {
-      return failed(
-        "invalid_request",
-        "session_id must be letters, digits, '.', '_' or '-', with a letter or digit at both ends.",
-      );
-    }
-    sessionId = obj.session_id;
+  if (task_type !== undefined && !VALID_TASK_TYPES.has(task_type)) {
+    return failed("invalid_request", "task_type must be one of: search, review, code.");
   }
-
-  let taskTypeExplicit: TaskType | undefined;
-  if (obj.task_type !== undefined) {
-    if (
-      typeof obj.task_type !== "string" ||
-      !VALID_TASK_TYPES.has(obj.task_type)
-    ) {
-      return failed("invalid_request", "task_type must be one of: search, review, code.");
-    }
-    taskTypeExplicit = obj.task_type as TaskType;
+  const taskTypeExplicit = task_type as TaskType | undefined;
+  const model = input.model?.trim();
+  if (model === "") return failed("invalid_request", "model must be a non-empty string when set.");
+  if (thought_level?.trim() === "") {
+    return failed("invalid_request", "thought_level must be a non-empty string when set.");
   }
-
-  let model: string | undefined;
-  if (obj.model !== undefined) {
-    if (typeof obj.model !== "string" || obj.model.trim().length === 0) {
-      return failed("invalid_request", "model must be a non-empty string when set.");
-    }
-    model = obj.model.trim();
+  if (input.cwd !== undefined && !path.isAbsolute(input.cwd)) {
+    return failed("invalid_request", "cwd must be a non-empty absolute path when set.");
   }
-
-  let thoughtLevel: string | undefined;
-  if (obj.thought_level !== undefined) {
-    if (typeof obj.thought_level !== "string" || obj.thought_level.trim().length === 0) {
-      return failed("invalid_request", "thought_level must be a non-empty string when set.");
-    }
-    thoughtLevel = obj.thought_level;
-  }
-
-  let cwdExplicit: string | undefined;
-  if (obj.cwd !== undefined) {
-    if (
-      typeof obj.cwd !== "string" ||
-      obj.cwd.trim().length === 0 ||
-      !path.isAbsolute(obj.cwd)
-    ) {
-      return failed("invalid_request", "cwd must be a non-empty absolute path when set.");
-    }
-    cwdExplicit = path.resolve(obj.cwd);
-  }
-
-  if (obj.verbose !== undefined && typeof obj.verbose !== "boolean") {
-    return failed("invalid_request", "verbose must be a boolean when set.");
-  }
-  if (obj.deny_exec !== undefined && typeof obj.deny_exec !== "boolean") {
-    return failed("invalid_request", "deny_exec must be a boolean when set.");
-  }
-  if (obj.read_only !== undefined && typeof obj.read_only !== "boolean") {
-    return failed("invalid_request", "read_only must be a boolean when set.");
-  }
-  if (obj.digest !== undefined && typeof obj.digest !== "boolean") {
-    return failed("invalid_request", "digest must be a boolean when set.");
-  }
-  if (obj.skill !== undefined && (typeof obj.skill !== "string" || !SKILL_NAME.test(obj.skill))) {
+  const cwdExplicit = input.cwd === undefined ? undefined : path.resolve(input.cwd);
+  if (skill !== undefined && !SKILL_NAME.test(skill)) {
     return failed("invalid_request", "skill must match [A-Za-z0-9_.:-], 1-100 characters, when set.");
   }
 
   let json: ValidatedRequest["json"];
-  if (obj.json_schema !== undefined) {
-    if (
-      typeof obj.json_schema !== "object" ||
-      obj.json_schema === null ||
-      Array.isArray(obj.json_schema)
-    ) {
-      return failed("invalid_request", "json_schema must be an object when set.");
-    }
-    const schema = obj.json_schema as Record<string, unknown>;
+  if (json_schema !== undefined) {
     try {
-      json = { schema, validate: new AjvJsonSchemaValidator().getValidator(schema) };
+      json = { schema: json_schema, validate: new AjvJsonSchemaValidator().getValidator(json_schema) };
     } catch (e) {
       return failed(
         "invalid_request",
@@ -285,39 +311,30 @@ export function validateRequest(
     }
   }
 
-  let timeoutMs: number | undefined;
-  if (obj.timeout_ms !== undefined) {
-    if (
-      typeof obj.timeout_ms !== "number" ||
-      !Number.isInteger(obj.timeout_ms) ||
-      obj.timeout_ms < 1 ||
-      obj.timeout_ms > MAX_TIMEOUT_MS
-    ) {
-      return failed(
-        "invalid_request",
-        `timeout_ms must be an integer between 1 and ${MAX_TIMEOUT_MS}.`,
-      );
-    }
-    timeoutMs = obj.timeout_ms;
+  if (timeout_ms !== undefined && !(Number.isInteger(timeout_ms) && timeout_ms >= 1 && timeout_ms <= MAX_TIMEOUT_MS)) {
+    return failed(
+      "invalid_request",
+      `timeout_ms must be an integer between 1 and ${MAX_TIMEOUT_MS}.`,
+    );
   }
 
   return {
     ok: true,
     value: {
-      prompt: obj.prompt,
-      sessionId,
+      prompt,
+      sessionId: session_id,
       taskTypeExplicit,
       effectiveTaskTypeDefault: taskTypeExplicit ?? "code",
       model,
-      thoughtLevel,
+      thoughtLevel: thought_level,
       cwdExplicit,
       cwdNormalized: cwdExplicit ?? path.resolve(process.cwd()),
-      verbose: obj.verbose ?? false,
-      readOnly: obj.read_only,
-      denyExec: obj.deny_exec ?? false,
-      timeoutMs,
-      digest: obj.digest ?? false,
-      skill: obj.skill,
+      verbose: input.verbose ?? false,
+      readOnly: input.read_only,
+      denyExec: input.deny_exec ?? false,
+      timeoutMs: timeout_ms,
+      digest: input.digest ?? false,
+      skill,
       json,
     },
   };

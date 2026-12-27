@@ -28,6 +28,7 @@ import {
   type ErrorCode,
   type Failure,
   type LiveModel,
+  type PiRunInput,
   type ToolCall,
 } from "../src/routing.js";
 
@@ -141,6 +142,10 @@ describe("checkJsonReply", () => {
   });
 });
 
+// The type check replaces the run-time checks of the types, so `npm run typecheck` is this test.
+// @ts-expect-error read_only is a boolean
+({ prompt: "p", read_only: "yes" }) satisfies Parameters<typeof validateRequest>[0];
+
 describe("validateRequest", () => {
   it("fills the defaults", () => {
     const r = validateRequest({ prompt: "p" });
@@ -196,7 +201,7 @@ describe("validateRequest", () => {
       const r = validateRequest({ prompt: "p", session_id: id });
       assert.equal(r.ok && r.value.sessionId, id, id);
     }
-    for (const id of ["", "  ", 5, "/a/s.jsonl", "../x", "a/b", "a\\b", ".a", "a.", "-a", "a-", "_a", "a b", "a\n", " a"]) {
+    for (const id of ["", "  ", "/a/s.jsonl", "../x", "a/b", "a\\b", ".a", "a.", "-a", "a-", "_a", "a b", "a\n", " a"]) {
       const r = validateRequest({ prompt: "p", session_id: id });
       assert.equal(r.ok, false, JSON.stringify(id));
       if (!r.ok) assert.match(r.error.message, /session_id/);
@@ -204,21 +209,15 @@ describe("validateRequest", () => {
   });
 
   it("refuses bad input with invalid_request", () => {
-    const rows: unknown[] = [
-      null,
-      [],
+    const rows: PiRunInput[] = [
       { prompt: " " },
       { prompt: "p", task_type: "plan" },
       { prompt: "p", model: "" },
       { prompt: "p", thought_level: "  " },
       { prompt: "p", cwd: "relative" },
-      { prompt: "p", verbose: "yes" },
-      { prompt: "p", read_only: 1 },
-      { prompt: "p", deny_exec: "true" },
-      { prompt: "p", digest: null },
+      { prompt: "p", cwd: " " },
       { prompt: "p", skill: "a b" },
       { prompt: "p", skill: "x".repeat(101) },
-      { prompt: "p", json_schema: [1] },
       { prompt: "p", json_schema: { $ref: "#/nope" } },
       { prompt: "p", timeout_ms: 0 },
       { prompt: "p", timeout_ms: 1.5 },

@@ -17,6 +17,7 @@ import {
   type ErrorCode,
   type Failure,
   type PiRunError,
+  type PiRunInput,
   type PiRunSuccess,
   type SessionMode,
   type ValidatedRequest,
@@ -85,11 +86,11 @@ export class PiRunner {
   private shuttingDown = false;
 
   async run(
-    rawInput: unknown,
+    input: PiRunInput,
     opts: { signal: AbortSignal; onProgress?: (info: ProgressInfo) => void },
   ): Promise<PiRunResult> {
     const startTime = Date.now();
-    const result = await this.admit(rawInput, opts, startTime);
+    const result = await this.admit(input, opts, startTime);
     (result.ok ? result.data : result.error).duration_ms = Date.now() - startTime;
     return redactAll(result) as PiRunResult;
   }
@@ -102,7 +103,7 @@ export class PiRunner {
 
   /** Checks the call and marks its session as busy, without a wait in between. */
   private async admit(
-    rawInput: unknown,
+    input: PiRunInput,
     opts: { signal: AbortSignal; onProgress?: (info: ProgressInfo) => void },
     startTime: number,
   ): Promise<PiRunResult> {
@@ -110,7 +111,7 @@ export class PiRunner {
     if (process.env.PI_SUBAGENT_DEPTH) {
       return failed("invalid_request", "This server runs inside a delegated pi.", { hint: DEPTH_HINT });
     }
-    const validated = validateRequest(rawInput);
+    const validated = validateRequest(input);
     if (!validated.ok) return validated;
     const req = validated.value;
     const { sessionId } = req;
