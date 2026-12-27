@@ -121,6 +121,9 @@ Only `prompt` is required.
 | `verbose` | Also return `tool_calls` |
 | `timeout_ms` | Time limit of the turn, 1 to 2147483647 |
 
+Send a pi command such as `/name` in a follow-up call. The first call of a session
+adds hints to the prompt, so the command would get extra text or not run at all.
+
 A success returns `session_id`, `model`, `thought_level`, `auth_method`,
 `response`, `tool_calls_count`, `usage`, `duration_ms` and `stop_reason`. If they
 apply, it also returns `tool_calls`, `tool_errors`, `warnings` and

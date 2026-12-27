@@ -161,6 +161,7 @@ class Turn {
   readonly failed: Promise<never>;
   fail!: (failure: Failure) => void;
   private onSettled: () => void = () => {};
+  private sawStart = false;
   private readonly runningTools = new Map<string, ToolCall>();
   private readonly texts: string[] = [];
   private textBytes = 0;
@@ -193,7 +194,9 @@ class Turn {
     };
   }
 
-  nextSettled(): Promise<void> {
+  /** With `ownRun`, only a run that starts from now on counts. */
+  nextSettled(ownRun = false): Promise<void> {
+    this.sawStart = !ownRun;
     return new Promise((resolve) => {
       this.onSettled = resolve;
     });
@@ -201,8 +204,13 @@ class Turn {
 
   read(event: PiRecord): void {
     switch (event.type) {
+      case "agent_start":
+        this.sawStart = true;
+        return;
       case "agent_settled":
-        return this.onSettled();
+        // pi reports idle before it sends this event, so one of an earlier run can arrive late.
+        if (this.sawStart) this.onSettled();
+        return;
       case "message_start":
         // A new message after one that failed is pi's retry, so the failed text goes.
         if ((event.message as PiRecord).role === "assistant") this.setPartial("", null);
@@ -531,7 +539,7 @@ class RpcProcess implements PiProcess {
 
   private async converse(prompt: string, turn: Turn): Promise<void> {
     // Listen first: events can arrive before the response to the prompt.
-    let settled = turn.nextSettled();
+    let settled = turn.nextSettled(true);
     const { disposition } = await this.command("prompt", { message: prompt }, null);
     if (disposition !== "handled") return settled;
     turn.result.handled = true;
