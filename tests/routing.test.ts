@@ -123,6 +123,29 @@ describe("checkJsonReply", () => {
     assert.ok(!bad.ok && /; reply starts: \{"c": 1\}$/.test(bad.message));
   });
 
+  // Each row: a schema, a reply that matches it and one that does not.
+  const DRAFT_7 = "http://json-schema.org/draft-07/schema#";
+  const rows: Array<[string, Record<string, unknown>, string, string]> = [
+    ["2020-12 prefixItems", { type: "array", prefixItems: [{ type: "string" }, { type: "number" }], items: false }, '["a",1]', '["a","b"]'],
+    ["2020-12 dependentRequired", { dependentRequired: { a: ["b"] } }, '{"a":1,"b":1}', '{"a":1}'],
+    ["2020-12 unevaluatedProperties", { allOf: [{ properties: { a: {} } }], unevaluatedProperties: false }, '{"a":1}', '{"b":1}'],
+    ["draft-07 list in items", { $schema: DRAFT_7, items: [{ type: "string" }], additionalItems: false }, '["a"]', '["a",1]'],
+    ["the same without $schema, in definitions", { $ref: "#/definitions/t", definitions: { t: { items: [{ type: "string" }] } } }, '["a"]', "[1]"],
+    ["draft-07 dependencies", { $schema: DRAFT_7, dependencies: { a: ["b"] } }, '{"a":1,"b":1}', '{"a":1}'],
+    ["draft-07 contains, which knows no minContains", { $schema: DRAFT_7, contains: { type: "string" }, minContains: 0 }, '["a"]', "[1]"],
+    ["2019-09 list in items and dependentRequired", { properties: { t: { items: [{ type: "string" }] } }, dependentRequired: { t: ["u"] } }, '{"t":["a"],"u":1}', '{"t":["a"]}'],
+    ["format", { type: "string", format: "email" }, '"a@b.co"', '"a"'],
+  ];
+  for (const [name, json_schema, good, bad] of rows) {
+    it(`applies ${name}`, () => {
+      const request = validateRequest({ prompt: "p", json_schema });
+      assert.ok(request.ok);
+      const check = (reply: string) => checkJsonReply(reply, request.value.json!.validate);
+      assert.deepEqual(check(good), { ok: true, value: JSON.parse(good) });
+      assert.equal(check(bad).ok, false);
+    });
+  }
+
   it("keeps no part of a key that the cut would split", () => {
     const c = withEnv({ T_API_KEY: "planted-value-1234" }, () =>
       checkJsonReply("x".repeat(195) + "planted-value-1234", validate),
@@ -207,6 +230,9 @@ describe("validateRequest", () => {
       { prompt: "p", cwd: "relative" },
       { prompt: "p", cwd: " " },
       { prompt: "p", json_schema: { $ref: "#/nope" } },
+      { prompt: "p", json_schema: { type: "nope" } },
+      { prompt: "p", json_schema: { $schema: "https://json-schema.org/draft/2020-12/schema", items: [{ type: "string" }] } },
+      { prompt: "p", json_schema: { required: "a" } },
       { prompt: "p", timeout_ms: 0 },
       { prompt: "p", timeout_ms: 1.5 },
       { prompt: "p", timeout_ms: 2_147_483_648 },
@@ -410,6 +436,12 @@ describe("buildPrompt", () => {
     assert.equal(buildPrompt({ ...base, taskType: "search" }), `${SEARCH}\n\np\n\n${SHORT}`);
     assert.equal(buildPrompt({ ...base, taskType: "search", firstTurn: false }), "p");
     assert.equal(buildPrompt({ ...base, prompt: "/cmd" }), `/cmd\n\n${REFS}`);
+  });
+
+  it("asks for no first line of text with a json_schema", () => {
+    const prompt = buildPrompt({ ...base, taskType: "search", jsonSchema: {} });
+    assert.ok(prompt.startsWith("If you have a web search or fetch tool, "), prompt);
+    assert.doesNotMatch(prompt, /first line/);
   });
 
   it("skips the search hint if the prompt mentions web search", () => {

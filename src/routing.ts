@@ -1,5 +1,8 @@
 import path from "node:path";
-import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
+import { Ajv } from "ajv";
+import { Ajv2019 } from "ajv/dist/2019.js";
+import { Ajv2020 } from "ajv/dist/2020.js";
+import ajvFormats from "ajv-formats";
 import { z } from "zod";
 
 export type TaskType = "search" | "review" | "code";
@@ -31,7 +34,8 @@ export interface ValidatedRequest {
   skill?: string;
   json?: {
     schema: Record<string, unknown>;
-    validate: (input: unknown) => { valid: boolean; errorMessage?: string };
+    /** Returns the error text, or null for a value that matches. */
+    validate: (input: unknown) => string | null;
   };
 }
 
@@ -162,12 +166,29 @@ export function checkJsonReply(
   validate: NonNullable<ValidatedRequest["json"]>["validate"],
 ): { ok: true; value: unknown } | { ok: false; message: string } {
   const value = parseJsonReply(text);
-  const check = value === undefined ? undefined : validate(value);
-  if (check?.valid) return { ok: true, value };
-  return {
-    ok: false,
-    message: `${check ? check.errorMessage : "reply is not JSON"}; reply starts: ${clip(text, 200)}`,
+  const problem = value === undefined ? "reply is not JSON" : validate(value);
+  if (problem === null) return { ok: true, value };
+  return { ok: false, message: `${problem}; reply starts: ${clip(text, 200)}` };
+}
+
+// `$schema` names the dialect. The default is 2020-12, as in MCP. It refuses a list of schemas in `items`, which only
+// the older drafts have, so a schema that names no dialect is then read as 2019-09.
+function compileSchema(schema: Record<string, unknown>): NonNullable<ValidatedRequest["json"]>["validate"] {
+  const compile = (Dialect: typeof Ajv | typeof Ajv2019 | typeof Ajv2020) => {
+    const ajv = new Dialect({ strict: false, validateSchema: false, allErrors: true });
+    ajvFormats.default(ajv);
+    const matches = ajv.compile(schema);
+    return (input: unknown) => (matches(input) ? null : ajv.errorsText(matches.errors));
   };
+  const dialect = String(schema.$schema);
+  if (/draft-0[467]/.test(dialect)) return compile(Ajv);
+  if (dialect.includes("2019-09")) return compile(Ajv2019);
+  try {
+    return compile(Ajv2020);
+  } catch (e) {
+    if (schema.$schema !== undefined) throw e;
+    return compile(Ajv2019);
+  }
 }
 
 const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -285,7 +306,7 @@ export function validateRequest(
   let json: ValidatedRequest["json"];
   if (json_schema !== undefined) {
     try {
-      json = { schema: json_schema, validate: new AjvJsonSchemaValidator().getValidator(json_schema) };
+      json = { schema: json_schema, validate: compileSchema(json_schema) };
     } catch (e) {
       return failed(
         "invalid_request",
@@ -451,7 +472,9 @@ export function resolveThinking(
 }
 
 const SEARCH_HINT =
-  "If you have a web search or fetch tool, use it to verify current facts and include source URLs. If you have none, say so in your first line.";
+  "If you have a web search or fetch tool, use it to verify current facts and include source URLs.";
+// Not with a json_schema, because such a reply can hold no other text.
+const NO_WEB_HINT = " If you have none, say so in your first line.";
 
 /** The whole prompt of a turn, in the order that pi needs: it expands /skill: only at the start. */
 export function buildPrompt(a: {
@@ -466,7 +489,9 @@ export function buildPrompt(a: {
   if (a.firstTurn) {
     const refs = a.taskType === "search" ? "" : " with file:line references";
     out += `\n\nReturn concise findings${refs} unless the prompt asks for full output.`;
-    if (a.taskType === "search" && !/\bweb[ _]search\b/i.test(a.prompt)) out = `${SEARCH_HINT}\n\n${out}`;
+    if (a.taskType === "search" && !/\bweb[ _]search\b/i.test(a.prompt)) {
+      out = `${SEARCH_HINT}${a.jsonSchema ? "" : NO_WEB_HINT}\n\n${out}`;
+    }
   }
   // pi expands /skill: only at the start of the prompt.
   if (a.skill) out = `/skill:${a.skill} ${out}`;

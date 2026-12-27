@@ -229,6 +229,8 @@ user's `defaultTools` leaves out. Other sessions keep the user's selection.
    `digest` and `json_schema`. The two hints are added only in the first turn of
    a session, the contracts in every turn that asks for them. The search hint
    asks the model to use a web tool if it has one, and to say so if it has none.
+   A call with a `json_schema` leaves out the second part, because its reply must
+   hold only JSON.
    In the first turn, a pi command such as `/name` thus gets the hints as
    extra text, and one without arguments does not run but goes to the model as
    text (tested). A caller sends a command in a follow-up call.
@@ -432,10 +434,15 @@ Otherwise the `stopReason` of the last assistant message decides:
 | None, and pi handled the prompt | Success with a warning and `stop_reason: "handled"`. If pi moved to another session, the warning names its ID. |
 | None, otherwise | `protocol_error` |
 
-If the call has a `json_schema`, a success must also pass that check. A failed
-check gives `schema_mismatch`, also after a cut-off, empty or handled reply. A
-reply without text, a cancelled dialog, and a thinking level requested from a
-model that has none add a warning. `auth_method` is always `configured`.
+If the call has a `json_schema`, a success must also pass that check. The server
+reads the schema in the dialect that `$schema` names. It uses the draft-07
+validator for draft-04, draft-06 and draft-07, one for 2019-09, and otherwise the
+one for 2020-12, the default dialect of MCP. If that one refuses a schema without
+`$schema`, the server reads it as 2019-09, which also takes the older form of
+`items` as a list. A failed check gives `schema_mismatch`, also after a cut-off,
+empty or handled reply. A reply without text, a cancelled dialog, and a thinking
+level requested from a model that has none add a warning. `auth_method` is always
+`configured`.
 
 ### Errors
 
@@ -730,7 +737,8 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
    * `buildPrompt`: join the parts in the order of step 4. pi expands `/skill:`
      only at the start of the prompt. The search hint is: "If you have a web
      search or fetch tool, use it to verify current facts and include source
-     URLs. If you have none, say so in your first line." Skip it if the prompt
+     URLs. If you have none, say so in your first line." Leave out the last
+     sentence if the call has a `json_schema`. Skip the hint if the prompt
      already mentions web search, as the sibling does.
    * First-turn hints are added to every prompt, also to one that starts with
      `/` (decided by author). A pi command sent in the first turn can thus
@@ -953,9 +961,10 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
     repository, as with the siblings.
 
 17. **`package.json` and `package-lock.json`**: version 0.1.0 and the sibling's
-    scripts, plus `smoke`. The dependencies equal the sibling's:
-    `@modelcontextprotocol/sdk` and `zod`, with `esbuild`, `tsx`, `typescript`
-    and `@types/node` for development. Node 20.3 or later runs the server. pi
+    scripts, plus `smoke`. The dependencies are the sibling's,
+    `@modelcontextprotocol/sdk` and `zod`, and also `ajv` and `ajv-formats` for
+    the dialects of `json_schema`. `esbuild`, `tsx`, `typescript` and
+    `@types/node` serve development. Node 20.3 or later runs the server. pi
     from npm needs Node 22.19 or later.
 
 18. **`tsconfig.json`, `.rumdl.toml`, `.gitignore`**: copied. `.gitignore` also
