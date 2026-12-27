@@ -986,7 +986,7 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
     scripts, plus `smoke`. The dependencies are the sibling's,
     `@modelcontextprotocol/sdk` and `zod`, and also `ajv` and `ajv-formats` for
     the dialects of `json_schema`. `esbuild`, `tsx`, `typescript` and
-    `@types/node` serve development. Node 20.3 or later runs the server. pi
+    `@types/node` serve development. Node 22 or later runs the server. pi
     from npm needs Node 22.19 or later.
 
 18. **`tsconfig.json`, `.rumdl.toml`, `.gitignore`**: copied. `.gitignore` also

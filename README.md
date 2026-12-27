@@ -16,7 +16,7 @@ Tested version: pi 1.12.0 on Linux. Windows is untested. See
 
 ## Prerequisites
 
-- Node.js 20.3 or later for the server.
+- Node.js 22 or later for the server.
 - pi 1.12.0 on your `PATH`, with the models that you want to use configured.
   pi from npm needs Node.js 22.19 or later.
 - Your pi setup and your model server. This plugin does not set up either one.

@@ -39148,11 +39148,11 @@ var package_default = {
   private: true,
   type: "module",
   engines: {
-    node: ">=20.3.0"
+    node: ">=22"
   },
   scripts: {
     typecheck: "tsc --noEmit",
-    build: "esbuild src/server.ts --bundle --platform=node --format=cjs --target=node20 --outfile=dist/server.cjs",
+    build: "esbuild src/server.ts --bundle --platform=node --format=cjs --target=node22 --outfile=dist/server.cjs",
     pretest: "npm run build",
     test: "tsx --test tests/*.test.ts",
     ci: "npm run typecheck && npm test",
@@ -39165,7 +39165,7 @@ var package_default = {
     zod: "^4.6.7"
   },
   devDependencies: {
-    "@types/node": "^20.0.0",
+    "@types/node": "^22.0.0",
     esbuild: "^0.28.2",
     tsx: "^4.23.15",
     typescript: "^7.0.2"

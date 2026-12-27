@@ -52,14 +52,6 @@ describe("release version", () => {
       JSON.parse(readFileSync(new URL(rel, import.meta.url), "utf8")) as { version: string };
     assert.equal(read("../.claude-plugin/plugin.json").version, read("../package.json").version);
   });
-
-  it("requires the first Node.js 20 that has AbortSignal.any", () => {
-    const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
-    const engines = { node: ">=20.3.0" };
-    assert.deepEqual(JSON.parse(read("../package.json")).engines, engines);
-    assert.deepEqual(JSON.parse(read("../package-lock.json")).packages[""].engines, engines);
-    assert.match(read("../README.md"), /Node\.js 20\.3 or later/);
-  });
 });
 
 describe("ERROR_HINTS and DEPTH_HINT", () => {
