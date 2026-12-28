@@ -39284,7 +39284,7 @@ function log(event, fields = {}) {
 // package.json
 var package_default = {
   name: "pi-subagent",
-  version: "0.1.0",
+  version: "0.2.0",
   description: "Run any pi model as a multi-turn subagent of Claude Code, Codex or agy behind one MCP tool (pi_run).",
   repository: "github:davdittrich/pi-subagent",
   license: "MIT",

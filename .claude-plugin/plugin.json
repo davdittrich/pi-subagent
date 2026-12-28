@@ -1,6 +1,6 @@
 {
   "name": "pi-subagent",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Run any pi model, mainly local ones, as multi-turn Claude Code subagents behind one MCP tool (pi_run).",
   "author": {
     "name": "Dennis Alexis Valin Dittrich"
