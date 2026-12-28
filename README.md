@@ -21,6 +21,7 @@ Node.js and pi, and no other runtime package.
 What you get:
 
 - Three task types: `search` and `review` run read-only, `code` runs read-write.
+  The `/pi-subagent:pi-review` command gives its review a shell.
 - Multi-turn sessions that you can continue after a pi exit or a server restart.
 - An idle pi process that answers the next turn without a new start.
 - On a timeout, the partial reply comes back with the error.
@@ -383,7 +384,7 @@ agy call the tool `pi_run` directly.
 | --- | --- |
 | `/pi-subagent:pi [--digest] <task>` | Run `pi_run` with the default task type, read-write. No digest unless you pass `--digest`. |
 | `/pi-subagent:pi-search [--digest] <question>` | Run a read-only `search` turn and keep every source URL. No digest unless you pass `--digest`. |
-| `/pi-subagent:pi-review [--no-digest] [/skill] <target>` | Run a read-only `review` turn. Digest on unless you pass `--no-digest`. |
+| `/pi-subagent:pi-review [/skill] [--no-digest] <target>` | Run a `review` turn with a shell. Digest on unless you pass `--no-digest`. |
 | `/pi-subagent:pi-models` | List the live model IDs. |
 
 The three task commands also accept `--model <value>` and `--effort <level>`. The
@@ -417,13 +418,19 @@ Claude says so if the reply names no source URL.
 #### Review with a skill
 
 ```text
-/pi-subagent:pi-review --no-digest /code-review src/server.ts
+/pi-subagent:pi-review /code-review --no-digest src/server.ts
 ```
 
-Claude passes only the name of the skill, and pi loads it. With no skill, the
+Claude passes only the name of the skill, and pi loads it. The command removes
+a plugin prefix, because pi knows skills by the bare name. With no skill, the
 command asks for a critique that lists verified bugs and risks, each with
 `file:line` evidence. Set `review_skill` to name a default skill. `--no-digest`
 keeps the full reasoning, which a digest would cut.
+
+The command sends `read_only: false`, so skills that run scripts or `git` work.
+pi can also edit files. The command asks pi not to change the reviewed files.
+This is a request, not a lock. For a read-only review, ask Claude for a
+`pi_run` call with `task_type: "review"`.
 
 #### Find the model IDs
 

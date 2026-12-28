@@ -97,9 +97,9 @@ one-tool contract. Nobody ran them.
 
 * **Given**: pi has a configured model, and its model server runs.
 * **When**: The user runs `/pi-subagent:pi-review src/routing.ts`.
-* **Then**: pi reads the code with `read`, `grep`, `find` and `ls`. Its built-in
-  shell, edit and write tools are absent. Claude receives the findings, the
-  model, the token usage and a `session_id`.
+* **Then**: pi reads the code and can run commands. It also has its edit and
+  write tools, and the prompt asks it not to change the reviewed files. Claude
+  receives the findings, the model, the token usage and a `session_id`.
 
 ### CUJ 2: Continue after an idle stop
 
