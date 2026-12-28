@@ -3,11 +3,11 @@
 Run local and cloud LLMs from pi as subagents inside Claude Code, Codex, agy and
 Qwen Code.
 
-`pi-subagent` is a Claude Code plugin that lets Claude delegate a task to any
-model configured in [pi](https://github.com/earendil-works/pi)
-(`pi-coding-agent`) through one MCP tool, `pi_run`. The model can run on your
-own machine, for example on llama.cpp, or at a cloud provider. Codex, agy and
-Qwen Code can call the same MCP server.
+`pi-subagent` is a Claude Code plugin with one MCP tool, `pi_run`. Through it,
+Claude delegates a task to any model configured in
+[pi](https://github.com/earendil-works/pi) (`pi-coding-agent`). The model can
+run on your own machine, for example on llama.cpp, or at a cloud provider.
+Codex, agy and Qwen Code can call the same MCP server.
 
 The plugin adds four slash commands: `/pi-subagent:pi`,
 `/pi-subagent:pi-search`, `/pi-subagent:pi-review` and
@@ -46,7 +46,7 @@ The plugin is tested on Linux only. See [Tested versions](#tested-versions).
 
 Do not add the server to pi. An agent must not call itself, so the server hides
 `pi_run` from pi. It also hides `pi_run` from an agent that works on a task for
-pi, if each agent on the way passes `PI_SUBAGENT_DEPTH` on.
+pi. For this, each agent on the way must pass `PI_SUBAGENT_DEPTH` on.
 
 ### Claude Code
 
@@ -151,12 +151,13 @@ the idle pi process and the prompt cache of the model server.
 1. **Lazy start.** The first call of a session starts one pi process in `cwd`.
    Each session has its own process, so parallel sessions run in parallel.
 2. **Follow-ups and recovery.** A follow-up reuses the idle process of its
-   session. If that process has ended, the call needs other tools, or the session
-   file has changed, the server starts pi again on the stored session.
-3. **Prompt.** The first prompt of a session gets a request for concise findings.
-   A new `search` session is also asked to use a web tool, if it has one, and to
-   name source URLs, unless the prompt already mentions web search. `skill`,
-   `digest` and `json_schema` add their instructions on each call that sets them.
+   session. The server starts pi again on the stored session if that process has
+   ended, the call needs other tools, or the session file has changed.
+3. **Prompt.** The first prompt of a session gets a request for concise
+   findings. A new `search` session is also asked to use a web tool, if it has
+   one, and to name source URLs. A prompt that already mentions web search gets
+   no such request. `skill`, `digest` and `json_schema` add their instructions
+   on each call that sets them.
 4. **Cancellation.** On a cancel by the client, or when `timeout_ms` runs out,
    the server tells pi to abort the turn. It stops a pi that does not settle.
 5. **Result.** The server checks the reply against `json_schema`, removes known
@@ -208,9 +209,9 @@ first match.
   such a tool if your pi setting `defaultTools` leaves it out. `powershell` does
   not come back, because pi would offer it on each system. Start a new session to
   get it.
-- Changing between read-only and read-write, or changing `deny_exec`, restarts
-  pi. The restart loses the prompt cache, so the model server reads the whole
-  conversation again.
+- Changing between read-only and read-write restarts pi. So does changing
+  `deny_exec` in a read-write session. The restart loses the prompt cache, so
+  the model server reads the whole conversation again.
 
 ## Safety model
 
@@ -306,11 +307,11 @@ one that has been idle longest stops. Each idle process also stops after
 `idle_ms` (default 600000, which is 10 minutes). A running process never counts
 and never stops to make room. The server does not limit running turns.
 
-`idle_processes: 0` stops pi after each turn. A restart with the same flags took
-188 ms in a test, and the model server reused 5,850 of 5,866 prompt tokens. A
+`idle_processes: 0` stops pi after each turn. In a test, a restart with the same
+flags took 188 ms. The model server reused 5,850 of 5,866 prompt tokens. A
 restart with other tools reused none.
 
-Each open client window runs its own MCP server, so each one can keep one idle
+Each open client window runs its own MCP server. Each server can keep one idle
 pi process until the idle time ends it.
 
 When an idle process stops, work that an extension started in the background
@@ -379,8 +380,9 @@ An error result has `error_code`, `message`, `hint`, `session_id`, `usage` and
 
 ## Slash commands
 
-Claude Code adds the plugin name as a prefix to each plugin command. Codex and
-agy call the tool `pi_run` directly.
+Only Claude Code gets these commands. Codex, agy and Qwen Code call the tool
+`pi_run` directly. The skill names in this section are examples. Use any skill
+that pi has.
 
 | Command | Action |
 | --- | --- |
@@ -396,10 +398,11 @@ minutes.
 
 The three task commands pass the skills typed after the command to pi:
 
-- Claude Code loads typed skills itself and removes them from the arguments. A
-  hook runs a small Node script on each prompt. It names the typed skills.
+- Claude Code loads typed skills itself and removes them from the arguments. So
+  a `UserPromptSubmit` hook runs `typed-skills.mjs` on each prompt. It names the
+  skills typed after the command, and Claude passes them in `skill`.
 - A skill typed before the command stays with Claude.
-- With hooks turned off, name the skills in words.
+- With hooks turned off, name the skills for pi in words.
 - Write a one-segment directory target with a final slash (`/tmp/`). Without it,
   it reads as a skill.
 
@@ -454,8 +457,8 @@ This is a request, not a lock. For a read-only review, ask Claude for a
 /pi-subagent:pi-models
 ```
 
-The command asks `pi_run` for the model `__list_models__`, which no provider has,
-and prints the live IDs from the `model_not_found` message. Use one as the
+The command asks `pi_run` for the model `__list_models__`, which no provider has.
+It prints the live IDs from the `model_not_found` message. Use one as the
 `--model` value.
 
 ## Errors
@@ -536,7 +539,7 @@ after a change, because the environment of the server is fixed when it starts.
 
 - A sandbox, a safety guarantee, or permission prompts.
 - ACP, and `pi-acp`.
-- Plugin packages for Codex and agy. They get the MCP entries above.
+- Plugin packages for Codex, agy and Qwen Code. They get the MCP entries above.
 - Setup of pi or of a model server.
 - More pi features through `pi_run`, such as steering, session forks, images or
   compaction control.
