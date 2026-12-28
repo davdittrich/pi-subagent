@@ -135,33 +135,40 @@ describe("contract", { concurrency: 4 }, () => {
       assert.match(four!, /^four\n\n---\nOUTPUT CONTRACT \(json\)/);
     }));
 
+  const loaded = (prompt: string): string[] => [...prompt.matchAll(/^<skill name="(.*?)"/gm)].map((m) => m[1]!);
+
   it("loads a skill that pi lists, and the review_skill for a review call only", TEST, () =>
-    withServer({ PI_SUBAGENT_REVIEW_SKILL: "fake-skill" }, async ({ ok, prompts }) => {
+    withServer({ PI_SUBAGENT_REVIEW_SKILL: "fake-skill, p:demo" }, async ({ dir, ok, prompts }) => {
       const { session_id } = await ok({ prompt: "one", task_type: "review" });
       await ok({ prompt: "two", session_id });
-      assert.match(prompts()[0]!, /^\/skill:fake-skill one/);
+      assert.deepEqual(loaded(prompts()[0]!), ["fake-skill", "demo"]);
+      assert.match(prompts()[0]!, /<\/skill>\n\none\n/);
       assert.equal(prompts()[1], "two");
       await ok({ prompt: "three", session_id, skill: "c++" });
-      assert.match(prompts()[2]!, /^\/skill:c\+\+ three/);
+      const skillDir = path.join(dir, "skills", "c++");
+      assert.equal(
+        prompts()[2],
+        `<skill name="c++" location="${path.join(skillDir, "SKILL.md")}">\nReferences are relative to ${skillDir}.\n\n` +
+          "Body of c++.\n</skill>\n\nthree",
+      );
+      await ok({ prompt: "four", session_id, skill: "c++ fake-skill" });
+      assert.deepEqual(loaded(prompts()[3]!), ["c++", "fake-skill"]);
     }));
 
-  it("refuses a skill or review_skill that pi cannot load, and leaves other calls alone", TEST, async () => {
-    for (const setting of ["/fake-skill", "two words", "demo"]) {
-      await withServer({ PI_SUBAGENT_REVIEW_SKILL: setting }, async ({ ok, fails, prompts }) => {
-        const start = `SKILL_NOT_FOUND: pi cannot load a skill "${setting}". Available skills: fake-skill, c++.`;
-        for (const args of [{ task_type: "review" }, { skill: setting }]) {
-          const error = await fails(args, "invalid_request");
-          assert.ok(error.message.startsWith(start), error.message);
-        }
-        assert.deepEqual(prompts(), []);
-        await ok({ task_type: "review", skill: "fake-skill" });
-        assert.match(prompts()[0]!, /^\/skill:fake-skill /);
-        for (const args of [{ task_type: "search" }, { task_type: "code" }, {}]) await ok(args);
-        assert.equal(prompts().length, 4);
-        assert.doesNotMatch(prompts().slice(1).join("\n"), /\/skill:/);
-      });
-    }
-  });
+  it("refuses a skill or review_skill that pi cannot load, and leaves other calls alone", TEST, () =>
+    withServer({ PI_SUBAGENT_REVIEW_SKILL: "nope,other" }, async ({ ok, fails, prompts }) => {
+      const start = `SKILL_NOT_FOUND: pi cannot load "nope", "other". Available skills: `;
+      for (const args of [{ task_type: "review" }, { skill: "nope fake-skill other" }]) {
+        const error = await fails(args, "invalid_request");
+        assert.ok(error.message.startsWith(start), error.message);
+      }
+      const unreadable = await fails({ skill: "gone" }, "invalid_request");
+      assert.match(unreadable.message, /^Cannot read the skill file .*gone/);
+      assert.deepEqual(prompts(), []);
+      await ok({ task_type: "review", skill: "fake-skill" });
+      for (const args of [{ task_type: "search" }, { task_type: "code" }, {}]) await ok(args);
+      assert.deepEqual(prompts().map(loaded), [["fake-skill"], [], [], []]);
+    }));
 
   it("never approves project folders for pi", TEST, () =>
     withServer({}, async ({ ok, starts }) => {

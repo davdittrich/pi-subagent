@@ -213,7 +213,7 @@ because pi 1.12.0 offers `+powershell` to the model on Linux too (tested).
    `sessionId` is the requested one; another one gives `invalid_request`. If the
    call names no model, a usable one must be set. See "Models". Then apply what
    the call names, in this order:
-   * `skill`: check that pi has it, before anything changes. See "Skills".
+   * `skill`: read the skill files, before anything changes. See "Skills".
    * `model`: read `get_available_models` and find the match, see
      `resolveModel`. Call `set_model`.
    * `thought_level`: read `get_available_thinking_levels`, which belong to the
@@ -224,7 +224,7 @@ because pi 1.12.0 offers `+powershell` to the model on Linux too (tested).
      Before that, set the earlier model and its level again, but only if the
      earlier model was usable by the rule in "Models". Otherwise the rollback
      would store pi's replacement as the session's model.
-4. **Prompt.** Send these parts in this order: `/skill:<name>` and one space,
+4. **Prompt.** Send these parts in this order: one block per skill,
    the search hint, the caller's prompt, the concise hint, and the contracts for
    `digest` and `json_schema`. The two hints are added only in the first turn of
    a session, the contracts in every turn that asks for them. The search hint
@@ -320,19 +320,36 @@ model behind it, so that a caller can pass the value back.
 
 ### Skills
 
-The siblings ask the model to find and read a skill. pi can load one directly,
-so the plugin does not depend on a small model to follow that request.
+The siblings ask the model to find and read a skill. The server puts the skill
+text into the prompt itself, so the plugin does not depend on a small model to
+follow that request. pi expands `/skill:` only once per prompt, so the server does
+not use it.
 
-1. If a skill is requested, call `get_commands`.
-2. If `skill:<name>` is listed as a skill, start the prompt with
-   `/skill:<name>`. pi then inserts the full skill text (tested). A skill is
-   listed also if pi's `enableSkillCommands` is off (tested). It does not count
-   if an extension command has the same name, because pi would run that command.
-3. If not, return `invalid_request` before the model or level changes. The
-   message starts with `SKILL_NOT_FOUND`, names the available skills, and says
-   that pi loads project skills only from a trusted project. No model call
-   happens. Without this check, pi sends the unknown name to the model as plain
-   text (tested).
+1. Split `skill`, and the `review_skill` setting, on spaces and commas. Drop
+   duplicates and keep the order.
+
+2. If a skill is requested, call `get_commands`. A skill is listed as
+   `skill:<name>` with its file in `sourceInfo.path`, also if pi's
+   `enableSkillCommands` is off (tested).
+
+3. Match each name exactly, else by the part after its last `:`.
+
+4. If a name has no match, return `invalid_request` before the model or level
+   changes. The message starts with `SKILL_NOT_FOUND`, names every missing and
+   every available skill, and says that pi loads project skills only from a
+   trusted project. A file that cannot be read is also `invalid_request` and is
+   named. No model call happens.
+
+5. Read the files in parallel. Put each in the form that pi uses, with the
+   frontmatter kept, before the rest of the prompt:
+
+   ```text
+   <skill name="N" location="FILE">
+   References are relative to DIR.
+
+   BODY
+   </skill>
+   ```
 
 The error replaces the siblings' `SKILL_NOT_FOUND` reply.
 
@@ -529,7 +546,7 @@ default.
 | `pi_cmd` | `["pi"]` | JSON array: the command that starts pi. The server adds its flags. The command must be able to read the server's directory, because pi loads an extension from it. A wrapper script must use `exec`, so that signals reach pi. |
 | `idle_processes` | `1` | Idle pi processes to keep per MCP server; an integer from 0 |
 | `idle_ms` | `600000` | Time until an idle process stops; an integer from 1 to 2147483647 |
-| `review_skill` | none | Skill for `review` calls that name none. A name that pi cannot load gives `invalid_request`. |
+| `review_skill` | none | One or more skills for `review` calls that name none. A name that pi does not have gives `invalid_request`. |
 | `log_file` | none | JSON-lines log of starts, stops, durations and error codes; never prompts. If it cannot be written, the server says so once on stderr. |
 
 ### Client entries
@@ -575,7 +592,7 @@ Only `prompt` is required.
 | `cwd` | Absolute path of the working directory of a new session, or of one from before a server restart; default: the server's directory |
 | `read_only` | `true` or `false` sets the mode |
 | `deny_exec` | `true` removes the built-in shell tools for this call; repeat it in each follow-up |
-| `skill` | pi skill to load |
+| `skill` | pi skills to load, separated by spaces or commas |
 | `digest` | Ask for a short list of findings with `file:line` |
 | `json_schema` | The reply must be JSON that matches this schema |
 | `verbose` | Also return `tool_calls` |
@@ -789,12 +806,11 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
    * `resolveThinking`: if the model's list of levels is `["off"]`, it has no
      thinking: another requested level gives a warning. The result's
      `thought_level` is pi's own value, here `off`.
-   * `buildPrompt`: join the parts in the order of step 4. pi expands `/skill:`
-     only at the start of the prompt. The search hint is: "If you have a web
-     search or fetch tool, use it to verify current facts and include source
-     URLs. If you have none, say so in your first line." Leave out the last
-     sentence if the call has a `json_schema`. Skip the hint if the prompt
-     already mentions web search, as the sibling does.
+   * `buildPrompt`: join the parts in the order of step 4. The search hint is:
+     "If you have a web search or fetch tool, use it to verify current facts and
+     include source URLs. If you have none, say so in your first line." Leave
+     out the last sentence if the call has a `json_schema`. Skip the hint if the
+     prompt already mentions web search, as the sibling does.
    * First-turn hints are added to every prompt, also to one that starts with
      `/` (decided by author). A pi command sent in the first turn can thus
      receive extra text, and a `search` call does not run it as a command. The
@@ -836,7 +852,7 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
 
    ```text
    start(cmd, args, cwd, limits?) -> PiProcess
-   PiProcess.setup({sessionId?, model?, thinking?, skill?}) -> State or Failure
+   PiProcess.setup({sessionId?, model?, thinking?, skills?}) -> State with skill texts, or Failure
    PiProcess.turn(prompt, {signal, onProgress}) -> TurnResult
    PiProcess.running  false from the end of pi on; exited can resolve later
    PiProcess.exited   promise: start error, exit code, output for error messages
@@ -1001,7 +1017,7 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
 13. **`commands/pi.md`, `commands/pi-search.md`, `commands/pi-review.md`,
     `commands/pi-models.md`**: the four slash commands. Copy the siblings' text
     with new names, and correct what differs: an unknown skill is an error, pi
-    loads the skill itself from its own folders, and pi has no
+    takes skills from its own folders, and pi has no
     `reasoning_effort` option and no base IDs (Qwen's model names without the
     provider suffix). Drop the sentence "It edits no file" from the review
     command, because extension and MCP tools can still write. `pi-models` calls
@@ -1016,10 +1032,10 @@ author's machine in `~/projects/qwen-subagent`. Its line numbers were checked on
     `cwd` limit, `allow_exec`, base IDs, `reasoning_effort`, `--safe-mode`, the
     `SKILL_NOT_FOUND` reply and `OPENAI_` variables.
 
-15. **`.claude-plugin/plugin.json`**: name, version, skill path, server entry
-    and the five settings as `userConfig`. Each setting is passed as
-    `PI_SUBAGENT_CFG_<NAME>`. Its default is an empty string, so that
-    `PI_SUBAGENT_<NAME>` still applies.
+15. **`.claude-plugin/plugin.json`**: name, version, skill path, server entry,
+    the hook `typed-skills.mjs` on `UserPromptSubmit`, and the five settings as
+    `userConfig`. Each setting is passed as `PI_SUBAGENT_CFG_<NAME>`. Its
+    default is an empty string, so that `PI_SUBAGENT_<NAME>` still applies.
 
 16. **`.claude-plugin/marketplace.json`**: lets the user install from the
     repository, as with the siblings.

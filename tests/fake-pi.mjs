@@ -57,6 +57,16 @@ const { FAKE_PI_LOG, FAKE_PI_SESSIONS } = process.env;
 const flags = new Set((process.env.FAKE_PI ?? "").split(","));
 const args = process.argv.slice(2);
 const log = (entry) => FAKE_PI_LOG && fs.appendFileSync(FAKE_PI_LOG, `${JSON.stringify({ pid: process.pid, ...entry })}\n`);
+
+// A listed skill, with its file in a folder of this test.
+function skillCommand(name, write) {
+  const file = path.join(FAKE_PI_SESSIONS ?? ".", "skills", name.replace(":", "_"), "SKILL.md");
+  if (write && FAKE_PI_SESSIONS) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `---\nname: ${name}\n---\nBody of ${name}.\n`);
+  }
+  return { name: `skill:${name}`, source: "skill", sourceInfo: { path: file } };
+}
 const write = (data) => new Promise((r) => process.stdout.write(data, r));
 const send = (record) => write(`${JSON.stringify(record)}\n`);
 
@@ -84,11 +94,9 @@ const SETUP_COMMANDS = {
   get_commands: () => ({
     commands: [
       { name: "handled", source: "extension" },
-      { name: "skill:fake-skill", source: "skill" },
-      { name: "skill:c++", source: "skill" },
-      { name: "skill:two words", source: "skill" },
-      { name: "skill:demo", source: "skill" },
-      { name: "skill:demo", source: "extension" },
+      ...["fake-skill", "c++", "demo", "ns:demo"].map((name) => skillCommand(name, true)),
+      // Listed, but its file cannot be read.
+      skillCommand("gone", false),
     ],
   }),
   get_available_models: () => ({ models: MODELS }),

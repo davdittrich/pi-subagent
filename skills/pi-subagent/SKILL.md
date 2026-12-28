@@ -61,10 +61,12 @@ Local models are slow and need narrow tasks. Every call should:
 ## Options
 
 - `digest: true` asks for a short list of findings with `file:line`.
-- `skill` names a pi skill to load. An unknown name returns `invalid_request`.
-  Its message starts with `SKILL_NOT_FOUND` and lists the available skills. No
-  model call happens. pi loads project skills only from a trusted project. A
-  review call without `skill` uses the `review_skill` setting.
+- `skill` names one or more pi skills, separated by spaces, for example
+  `skill: "kaizen good-code"`. pi follows them in that order. Pass every skill
+  that the user names for pi, and leave those skills to pi. An unknown name
+  returns `invalid_request` before any model call: `SKILL_NOT_FOUND`, the
+  missing and the available skills. pi loads project skills only from a trusted
+  project. A review call without `skill` uses the `review_skill` setting.
 - `json_schema`: the reply must match it. The parsed value comes back in
   `structured_output`. A mismatch returns `schema_mismatch`.
 - `verbose: true` also returns `tool_calls`.

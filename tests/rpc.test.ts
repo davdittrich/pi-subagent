@@ -279,12 +279,6 @@ describe("setup", { concurrency: true }, () => {
     assert.match(stdout, /^The model of this session is not available/, `no answer within 5 s: ${stderr}`);
   });
 
-  it("refuses a skill that an extension command hides, and does not list it", () =>
-    withFake({}, async ({ pi }) => {
-      const failure = await pi.setup({ skill: "demo" });
-      assert.match("text" in failure ? failure.text : "", /^SKILL_NOT_FOUND: .*"demo"\. Available skills: fake-skill, c\+\+\. /);
-    }));
-
   it("lists the live models if pi has none selected", () =>
     withFake({ env: { FAKE_PI: "no_model" } }, async ({ pi }) => {
       assert.deepEqual(await pi.setup({}), {
@@ -293,14 +287,38 @@ describe("setup", { concurrency: true }, () => {
       });
     }));
 
-  it("accepts a skill that pi has, and lists the skills otherwise", () =>
+  it("reads the skills in order, by exact name first, else by the part after the last colon", () =>
+    withFake({}, async ({ pi, dir }) => {
+      const state = await pi.setup({ skills: ["ns:demo", "x:y:fake-skill", "c++"] });
+      assertState(state);
+      assert.deepEqual(
+        state.skills,
+        ["ns:demo", "fake-skill", "c++"].map((name) => ({
+          name,
+          file: path.join(dir, "skills", name.replace(":", "_"), "SKILL.md"),
+          text: `---\nname: ${name}\n---\nBody of ${name}.\n`,
+        })),
+      );
+    }));
+
+  it("names every missing skill and the available ones, before the model changes", () =>
     withFake({}, async ({ pi, commands }) => {
-      assertState(await pi.setup({ skill: "fake-skill" }));
-      const failure = await pi.setup({ skill: "nope", model: "other" });
+      const failure = await pi.setup({ skills: ["nope", "fake-skill", "p:gone2"], model: "other" });
       assert.ok("kind" in failure);
       assert.equal(failure.kind, "invalid");
-      assert.match(failure.text, /^SKILL_NOT_FOUND.*"nope".*Available skills: fake-skill, c\+\+\..*trusted project/);
-      assert.deepEqual(commands().map((c) => c.type), ["get_state", "get_commands", "get_commands"]);
+      assert.match(
+        failure.text,
+        /^SKILL_NOT_FOUND: pi cannot load "nope", "p:gone2"\. Available skills: fake-skill, c\+\+, demo, ns:demo, gone\. .*trusted project/,
+      );
+      assert.deepEqual(commands().map((c) => c.type), ["get_state", "get_commands"]);
+    }));
+
+  it("names a skill file that it cannot read", () =>
+    withFake({}, async ({ pi, dir }) => {
+      const failure = await pi.setup({ skills: ["fake-skill", "gone"] });
+      assert.ok("kind" in failure);
+      assert.equal(failure.kind, "invalid");
+      assert.ok(failure.text.startsWith(`Cannot read the skill file ${path.join(dir, "skills", "gone", "SKILL.md")}: `), failure.text);
     }));
 
   it("gives up on a pi that does not answer", () =>

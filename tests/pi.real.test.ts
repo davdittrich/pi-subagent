@@ -399,18 +399,19 @@ describe("pi_run against the real pi", { skip, concurrency: 4 }, () => {
       }),
     ));
 
-  it("sends the user's AGENTS.md and a named skill to the model", TEST, () =>
+  it("sends the user's AGENTS.md and the named skills to the model", TEST, () =>
     inWorld({}, (w) =>
       connect(w, async (client) => {
         w.agentFile("AGENTS.md", "MARKER_USER_CONTEXT\n");
         w.agentFile("skills/marky/SKILL.md", "---\nname: marky\ndescription: Test skill\n---\nMARKER_SKILL_BODY\n");
+        w.agentFile("skills/second/SKILL.md", "---\nname: second\ndescription: Test skill\n---\nMARKER_SECOND_BODY\n");
         await ok(client, w, { prompt: "without" });
-        await ok(client, w, { prompt: "with", skill: "marky" });
+        await ok(client, w, { prompt: "with", skill: "marky, plugin:second" });
         const [without, with_] = w.mock.requests.map((r) => JSON.stringify(r.body.messages));
         assert.match(without!, /MARKER_USER_CONTEXT/);
         assert.doesNotMatch(without!, /MARKER_SKILL_BODY/);
         assert.match(with_!, /MARKER_USER_CONTEXT/);
-        assert.match(with_!, /MARKER_SKILL_BODY/);
+        assert.match(with_!, /MARKER_SKILL_BODY.*MARKER_SECOND_BODY/);
       }),
     ));
 

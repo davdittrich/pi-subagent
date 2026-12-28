@@ -11,6 +11,7 @@ import {
   redactSecrets,
   removedTools,
   sessionMode,
+  skillNames,
   turnReport,
   validateRequest,
   type ErrorCode,
@@ -171,8 +172,8 @@ export class PiRunner {
       if (refusal) return refusal;
       const live = call.live!;
 
-      const skill = req.skill ?? (req.taskTypeExplicit === "review" ? readSetting("REVIEW_SKILL") : undefined);
-      const request = { sessionId: req.sessionId, model: req.model, thinking: req.thoughtLevel, skill };
+      const skills = req.skills ?? (req.taskTypeExplicit === "review" ? skillNames(readSetting("REVIEW_SKILL") ?? "") : []);
+      const request = { sessionId: req.sessionId, model: req.model, thinking: req.thoughtLevel, skills };
       const state = await raceAbort(signal, live.pi.setup(request));
       if ("kind" in state) return this.failedBy(state, { session_id });
       if (req.sessionId !== undefined && !known && req.readOnly === undefined && !req.taskTypeExplicit) {
@@ -199,7 +200,7 @@ export class PiRunner {
         prompt: req.prompt,
         taskType: req.effectiveTaskTypeDefault,
         firstTurn: req.sessionId === undefined,
-        skill,
+        skills: state.skills,
         digest: req.digest,
         jsonSchema: req.json?.schema,
       });

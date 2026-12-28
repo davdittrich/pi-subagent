@@ -205,9 +205,27 @@ describe("validateRequest", () => {
       denyExec: true,
       timeoutMs: 2_147_483_647,
       digest: true,
-      skill: "a:b-c_d.e",
+      skills: ["a:b-c_d.e"],
       json: undefined,
     });
+  });
+
+  it("splits skill on spaces and commas, keeps the order and drops duplicates", () => {
+    const r = validateRequest({ prompt: "p", skill: " b,a\n c:d, b ,, a " });
+    assert.ok(r.ok);
+    assert.deepEqual(r.value.skills, ["b", "a", "c:d"]);
+    // As typed in a host.
+    const typed = validateRequest({ prompt: "p", skill: "/kaizen $good-code" });
+    assert.deepEqual(typed.ok && typed.value.skills, ["kaizen", "good-code"]);
+  });
+
+  it("refuses a skill without a name", () => {
+    for (const skill of ["", "  ", " , "]) {
+      const r = validateRequest({ prompt: "p", skill });
+      assert.ok(!r.ok, JSON.stringify(skill));
+      assert.equal(r.error.error_code, "invalid_request");
+      assert.match(r.error.message, /^skill /);
+    }
   });
 
   it("accepts pi's session ID form only", () => {
@@ -451,12 +469,21 @@ describe("buildPrompt", () => {
     }
   });
 
-  it("starts with /skill: in every turn that has a skill", () => {
+  it("puts each skill before the prompt as pi does, in every turn", () => {
+    const one = { name: "a", file: path.join("/s", "a", "SKILL.md"), text: "---\nname: a\n---\nA body.\n" };
+    const two = { name: "b:c", file: path.join("/s", "b", "SKILL.md"), text: "B body." };
+    const block = (s: typeof one, body: string) =>
+      `<skill name="${s.name}" location="${s.file}">\nReferences are relative to ${path.dirname(s.file)}.\n\n${body}\n</skill>`;
+    const first = block(one, "A body.");
     assert.equal(
-      buildPrompt({ ...base, taskType: "search", skill: "a:b" }),
-      `/skill:a:b ${SEARCH}\n\np\n\n${SHORT}`,
+      buildPrompt({ ...base, taskType: "search", skills: [one] }),
+      `${first}\n\n${SEARCH}\n\np\n\n${SHORT}`,
     );
-    assert.equal(buildPrompt({ ...base, firstTurn: false, skill: "a:b" }), "/skill:a:b p");
+    assert.equal(
+      buildPrompt({ ...base, firstTurn: false, skills: [one, two] }),
+      `${first}\n\n${block(two, "B body.")}\n\np`,
+    );
+    assert.equal(buildPrompt({ ...base, firstTurn: false, skills: [] }), "p");
   });
 
   it("puts the contracts last, in every turn", () => {

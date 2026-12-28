@@ -33,7 +33,7 @@ export interface ValidatedRequest {
   denyExec: boolean;
   timeoutMs?: number;
   digest: boolean;
-  skill?: string;
+  skills?: string[];
   json?: {
     schema: Record<string, unknown>;
     /** Returns the error text, or null for a value that matches. */
@@ -232,6 +232,18 @@ function compileSchema(schema: Record<string, unknown>): NonNullable<ValidatedRe
 
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
+/** A skill of pi as read from its file. */
+export interface Skill {
+  name: string;
+  file: string;
+  text: string;
+}
+
+/** One or more names, separated by spaces or commas, also as typed (/name, $name). */
+export const skillNames = (list: string): string[] => [
+  ...new Set(list.split(/[\s,]+/).map((name) => name.replace(/^[/$]/, "")).filter(Boolean)),
+];
+
 /** The arguments of pi_run. The SDK refuses wrong types and unknown keys; validateRequest checks the values. */
 export const piRunInput = z.strictObject({
   prompt: z
@@ -297,7 +309,7 @@ export const piRunInput = z.strictObject({
     .string()
     .optional()
     .describe(
-      "Name of a pi skill to load. An unknown name returns invalid_request with the available skills. A review call defaults to the review_skill setting.",
+      "One or more pi skills, separated by spaces, to follow in that order. Pass every skill the user names for pi. An unknown name returns invalid_request with the available skills. A review call defaults to the review_skill setting.",
     ),
   json_schema: z
     .record(z.string(), z.unknown())
@@ -318,6 +330,7 @@ export function validateRequest(
   input: PiRunInput,
 ): { ok: true; value: ValidatedRequest } | { ok: false; error: PiRunError } {
   const { prompt, session_id, task_type, skill, json_schema, timeout_ms } = input;
+  const skills = skill === undefined ? undefined : skillNames(skill);
 
   if (!prompt.trim()) return failed("invalid_request", "prompt must be a non-empty string.");
   if (session_id !== undefined && !SESSION_ID.test(session_id)) {
@@ -336,6 +349,7 @@ export function validateRequest(
   if (thoughtLevel === "") {
     return failed("invalid_request", "thought_level must be a non-empty string when set.");
   }
+  if (skills?.length === 0) return failed("invalid_request", "skill must name at least one skill when set.");
   if (input.cwd !== undefined && !path.isAbsolute(input.cwd)) {
     return failed("invalid_request", "cwd must be a non-empty absolute path when set.");
   }
@@ -376,7 +390,7 @@ export function validateRequest(
       denyExec: input.deny_exec ?? false,
       timeoutMs: timeout_ms,
       digest: input.digest ?? false,
-      skill,
+      skills,
       json,
     },
   };
@@ -515,12 +529,12 @@ const SEARCH_HINT =
 // Not with a json_schema, because such a reply can hold no other text.
 const NO_WEB_HINT = " If you have none, say so in your first line.";
 
-/** The whole prompt of a turn, in the order that pi needs: it expands /skill: only at the start. */
+/** The whole prompt of a turn. */
 export function buildPrompt(a: {
   prompt: string;
   taskType: TaskType;
   firstTurn: boolean;
-  skill?: string;
+  skills?: readonly Skill[];
   digest: boolean;
   jsonSchema?: Record<string, unknown>;
 }): string {
@@ -532,8 +546,12 @@ export function buildPrompt(a: {
       out = `${SEARCH_HINT}${a.jsonSchema ? "" : NO_WEB_HINT}\n\n${out}`;
     }
   }
-  // pi expands /skill: only at the start of the prompt.
-  if (a.skill) out = `/skill:${a.skill} ${out}`;
+  // The form in which pi itself puts a skill into a prompt. pi expands only one per prompt, so the server does it.
+  const blocks = (a.skills ?? []).map(
+    ({ name, file, text }) =>
+      `<skill name="${name}" location="${file}">\nReferences are relative to ${path.dirname(file)}.\n\n${text.replace(/^---.*?\n---/s, "").trim()}\n</skill>\n\n`,
+  );
+  out = blocks.join("") + out;
   return appendOutputContract(out, a.digest, a.jsonSchema);
 }
 

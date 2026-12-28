@@ -20,6 +20,11 @@
   "skills": [
     "./skills/pi-subagent"
   ],
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/typed-skills.mjs\" pi" }] }
+    ]
+  },
   "mcpServers": {
     "pi-subagent": {
       "command": "node",
@@ -57,7 +62,7 @@
     "review_skill": {
       "type": "string",
       "title": "Default review skill",
-      "description": "pi skill used on calls with task_type review that name no skill. Empty or inherit: use PI_SUBAGENT_REVIEW_SKILL, else none.",
+      "description": "One or more pi skill names, separated by spaces or commas, used on calls with task_type review that name no skill. Empty or inherit: use PI_SUBAGENT_REVIEW_SKILL, else none.",
       "default": ""
     },
     "log_file": {

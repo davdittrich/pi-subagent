@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   clip,
@@ -10,6 +11,7 @@ import {
   resolveThinking,
   type Failure,
   type LiveModel,
+  type Skill,
   type ToolCall,
 } from "./routing.js";
 
@@ -38,7 +40,7 @@ export interface Setup {
   sessionId?: string;
   model?: string;
   thinking?: string;
-  skill?: string;
+  skills?: readonly string[];
 }
 
 export interface State {
@@ -51,6 +53,9 @@ export interface State {
   /** Warnings of the current call only. */
   warnings: string[];
 }
+
+/** The state after a setup, with the skills that it read. */
+export type Ready = State & { skills?: Skill[] };
 
 export interface TurnResult {
   /** Only a settled turn leaves a process that can take another one. */
@@ -96,7 +101,7 @@ export interface PiProcess {
   readonly running: boolean;
   readonly exited: Promise<Exit>;
   /** Sends no command if the state is known and nothing is requested. */
-  setup(request: Setup): Promise<State | Failure>;
+  setup(request: Setup): Promise<Ready | Failure>;
   turn(
     prompt: string,
     opts: { signal: AbortSignal; onProgress?: (info: ProgressInfo) => void },
@@ -418,7 +423,7 @@ class RpcProcess implements PiProcess {
     return this.child.exitCode === null && this.child.signalCode === null;
   }
 
-  async setup(request: Setup): Promise<State | Failure> {
+  async setup(request: Setup): Promise<Ready | Failure> {
     try {
       return await this.applySetup(request);
     } catch (err) {
@@ -477,7 +482,7 @@ class RpcProcess implements PiProcess {
     clearTimeout(last);
   }
 
-  private async applySetup({ sessionId, model, thinking, skill }: Setup): Promise<State> {
+  private async applySetup({ sessionId, model, thinking, skills }: Setup): Promise<Ready> {
     if (this.dead) throw new Failed(this.dead);
     let state = this.state ?? (await this.readState());
     if (sessionId !== undefined && sessionId !== state.sessionId) {
@@ -491,7 +496,7 @@ class RpcProcess implements PiProcess {
       this.started = true;
     }
     if (model === undefined && !this.modelUsable) throw new Failed(await this.noModel());
-    if (skill !== undefined) await this.checkSkill(skill);
+    const loaded = skills?.length ? await this.readSkills(skills) : undefined;
 
     const earlier = this.modelUsable && this.model ? { model: this.model, level: state.thinkingLevel } : null;
     const warnings: string[] = [];
@@ -522,7 +527,7 @@ class RpcProcess implements PiProcess {
     // pi can lower the level when the model changes.
     if (changed) state = await this.readState();
     this.state = state;
-    return { ...state, warnings };
+    return { ...state, warnings, ...(loaded && { skills: loaded }) };
   }
 
   private async readState(): Promise<State> {
@@ -573,20 +578,37 @@ class RpcProcess implements PiProcess {
     this.modelUsable = true;
   }
 
-  private async checkSkill(skill: string): Promise<void> {
+  private async readSkills(requested: readonly string[]): Promise<Skill[]> {
     const { commands } = await this.command("get_commands");
-    const all = commands as Array<{ name: string; source: string }>;
-    // pi runs an extension command before it looks for a skill of the same name.
-    const hidden = new Set(all.filter(({ source }) => source === "extension").map(({ name }) => name));
-    const skills = all
-      // pi ends the name in /skill: at the first space, so it cannot load a name with one.
-      .filter(({ name, source }) => source === "skill" && name.startsWith("skill:") && !name.includes(" ") && !hidden.has(name))
-      .map(({ name }) => name.slice("skill:".length));
-    if (skills.includes(skill)) return;
-    throw new Failed({
-      kind: "invalid",
-      text: `SKILL_NOT_FOUND: pi cannot load a skill "${skill}". Available skills: ${skills.join(", ") || "none"}. pi loads project skills only from a trusted project.`,
-    });
+    const files = new Map(
+      (commands as Array<{ name: string; source: string; sourceInfo?: { path: string } }>)
+        .filter(({ name, source }) => source === "skill" && name.startsWith("skill:"))
+        .map(({ name, sourceInfo }) => [name.slice("skill:".length), sourceInfo!.path]),
+    );
+    const found = new Set<string>();
+    const missing: string[] = [];
+    for (const want of requested) {
+      // A caller can know the skill under the prefix of a plugin.
+      const name = files.has(want) ? want : want.slice(want.lastIndexOf(":") + 1);
+      if (files.has(name)) found.add(name);
+      else missing.push(`"${want}"`);
+    }
+    if (missing.length > 0) {
+      throw new Failed({
+        kind: "invalid",
+        text: `SKILL_NOT_FOUND: pi cannot load ${missing.join(", ")}. Available skills: ${[...files.keys()].join(", ") || "none"}. pi loads project skills only from a trusted project.`,
+      });
+    }
+    return Promise.all(
+      [...found].map(async (name) => {
+        const file = files.get(name)!;
+        try {
+          return { name, file, text: await readFile(file, "utf8") };
+        } catch (e) {
+          throw new Failed({ kind: "invalid", text: `Cannot read the skill file ${file}: ${(e as Error).message}` });
+        }
+      }),
+    );
   }
 
   private async converse(prompt: string, turn: Turn): Promise<void> {

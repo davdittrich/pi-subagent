@@ -8536,7 +8536,7 @@ var require__2 = __commonJS({
 });
 
 // src/server.ts
-var import_promises2 = require("node:timers/promises");
+var import_promises3 = require("node:timers/promises");
 
 // node_modules/zod/v3/helpers/util.js
 var util;
@@ -38071,6 +38071,9 @@ function compileSchema(schema) {
   }
 }
 var MAX_TIMEOUT_MS = 2147483647;
+var skillNames = (list) => [
+  ...new Set(list.split(/[\s,]+/).map((name) => name.replace(/^[/$]/, "")).filter(Boolean))
+];
 var piRunInput = external_exports.strictObject({
   prompt: external_exports.string().describe(
     "Task for the subagent (non-empty)."
@@ -38103,7 +38106,7 @@ var piRunInput = external_exports.strictObject({
     "Ask for a short list of findings with file:line."
   ),
   skill: external_exports.string().optional().describe(
-    "Name of a pi skill to load. An unknown name returns invalid_request with the available skills. A review call defaults to the review_skill setting."
+    "One or more pi skills, separated by spaces, to follow in that order. Pass every skill the user names for pi. An unknown name returns invalid_request with the available skills. A review call defaults to the review_skill setting."
   ),
   json_schema: external_exports.record(external_exports.string(), external_exports.unknown()).optional().describe(
     "JSON Schema that the reply must match; the parsed value is in structured_output, else the error is schema_mismatch."
@@ -38114,6 +38117,7 @@ var piRunInput = external_exports.strictObject({
 });
 function validateRequest(input2) {
   const { prompt, session_id, task_type, skill, json_schema, timeout_ms } = input2;
+  const skills = skill === void 0 ? void 0 : skillNames(skill);
   if (!prompt.trim()) return failed("invalid_request", "prompt must be a non-empty string.");
   if (session_id !== void 0 && !SESSION_ID.test(session_id)) {
     return failed(
@@ -38131,6 +38135,7 @@ function validateRequest(input2) {
   if (thoughtLevel === "") {
     return failed("invalid_request", "thought_level must be a non-empty string when set.");
   }
+  if (skills?.length === 0) return failed("invalid_request", "skill must name at least one skill when set.");
   if (input2.cwd !== void 0 && !import_node_path.default.isAbsolute(input2.cwd)) {
     return failed("invalid_request", "cwd must be a non-empty absolute path when set.");
   }
@@ -38168,7 +38173,7 @@ function validateRequest(input2) {
       denyExec: input2.deny_exec ?? false,
       timeoutMs: timeout_ms,
       digest: input2.digest ?? false,
-      skill,
+      skills,
       json: json2
     }
   };
@@ -38271,7 +38276,16 @@ Return concise findings${refs} unless the prompt asks for full output.`;
 ${out}`;
     }
   }
-  if (a.skill) out = `/skill:${a.skill} ${out}`;
+  const blocks = (a.skills ?? []).map(
+    ({ name, file: file2, text }) => `<skill name="${name}" location="${file2}">
+References are relative to ${import_node_path.default.dirname(file2)}.
+
+${text.replace(/^---.*?\n---/s, "").trim()}
+</skill>
+
+`
+  );
+  out = blocks.join("") + out;
   return appendOutputContract(out, a.digest, a.jsonSchema);
 }
 function readSetting(name, env = process.env) {
@@ -38368,7 +38382,8 @@ var import_node_fs = __toESM(require("node:fs"), 1);
 
 // src/rpc.ts
 var import_node_child_process = require("node:child_process");
-var import_promises = require("node:timers/promises");
+var import_promises = require("node:fs/promises");
+var import_promises2 = require("node:timers/promises");
 var DEFAULT_LIMITS = { commandMs: 6e4, settleMs: 5e3, termMs: 3e3, killMs: 500 };
 function start(cmd, args, cwd, limits = {}) {
   try {
@@ -38690,7 +38705,7 @@ var RpcProcess = class {
     clearTimeout(second);
     clearTimeout(last);
   }
-  async applySetup({ sessionId, model, thinking, skill }) {
+  async applySetup({ sessionId, model, thinking, skills }) {
     if (this.dead) throw new Failed(this.dead);
     let state = this.state ?? await this.readState();
     if (sessionId !== void 0 && sessionId !== state.sessionId) {
@@ -38704,7 +38719,7 @@ var RpcProcess = class {
       this.started = true;
     }
     if (model === void 0 && !this.modelUsable) throw new Failed(await this.noModel());
-    if (skill !== void 0) await this.checkSkill(skill);
+    const loaded = skills?.length ? await this.readSkills(skills) : void 0;
     const earlier = this.modelUsable && this.model ? { model: this.model, level: state.thinkingLevel } : null;
     const warnings = [];
     let changed = false;
@@ -38732,7 +38747,7 @@ var RpcProcess = class {
     }
     if (changed) state = await this.readState();
     this.state = state;
-    return { ...state, warnings };
+    return { ...state, warnings, ...loaded && { skills: loaded } };
   }
   async readState() {
     return this.adoptState(await this.command("get_state"));
@@ -38772,16 +38787,34 @@ var RpcProcess = class {
     await this.command("set_model", { provider, modelId: id });
     this.modelUsable = true;
   }
-  async checkSkill(skill) {
+  async readSkills(requested) {
     const { commands } = await this.command("get_commands");
-    const all = commands;
-    const hidden = new Set(all.filter(({ source }) => source === "extension").map(({ name }) => name));
-    const skills = all.filter(({ name, source }) => source === "skill" && name.startsWith("skill:") && !name.includes(" ") && !hidden.has(name)).map(({ name }) => name.slice("skill:".length));
-    if (skills.includes(skill)) return;
-    throw new Failed({
-      kind: "invalid",
-      text: `SKILL_NOT_FOUND: pi cannot load a skill "${skill}". Available skills: ${skills.join(", ") || "none"}. pi loads project skills only from a trusted project.`
-    });
+    const files = new Map(
+      commands.filter(({ name, source }) => source === "skill" && name.startsWith("skill:")).map(({ name, sourceInfo }) => [name.slice("skill:".length), sourceInfo.path])
+    );
+    const found = /* @__PURE__ */ new Set();
+    const missing = [];
+    for (const want of requested) {
+      const name = files.has(want) ? want : want.slice(want.lastIndexOf(":") + 1);
+      if (files.has(name)) found.add(name);
+      else missing.push(`"${want}"`);
+    }
+    if (missing.length > 0) {
+      throw new Failed({
+        kind: "invalid",
+        text: `SKILL_NOT_FOUND: pi cannot load ${missing.join(", ")}. Available skills: ${[...files.keys()].join(", ") || "none"}. pi loads project skills only from a trusted project.`
+      });
+    }
+    return Promise.all(
+      [...found].map(async (name) => {
+        const file2 = files.get(name);
+        try {
+          return { name, file: file2, text: await (0, import_promises.readFile)(file2, "utf8") };
+        } catch (e) {
+          throw new Failed({ kind: "invalid", text: `Cannot read the skill file ${file2}: ${e.message}` });
+        }
+      })
+    );
   }
   async converse(prompt, turn) {
     let settled = turn.nextSettled(true);
@@ -38797,7 +38830,7 @@ var RpcProcess = class {
       const s = await this.command("get_state");
       this.state = this.adoptState(s);
       if (s.isStreaming) await settled;
-      else if (s.isCompacting) await (0, import_promises.setTimeout)(POLL_MS);
+      else if (s.isCompacting) await (0, import_promises2.setTimeout)(POLL_MS);
       else return;
     }
   }
@@ -39024,8 +39057,8 @@ var PiRunner = class {
       const refusal = await this.getProcess(call, mode);
       if (refusal) return refusal;
       const live = call.live;
-      const skill = req.skill ?? (req.taskTypeExplicit === "review" ? readSetting("REVIEW_SKILL") : void 0);
-      const request = { sessionId: req.sessionId, model: req.model, thinking: req.thoughtLevel, skill };
+      const skills = req.skills ?? (req.taskTypeExplicit === "review" ? skillNames(readSetting("REVIEW_SKILL") ?? "") : []);
+      const request = { sessionId: req.sessionId, model: req.model, thinking: req.thoughtLevel, skills };
       const state = await raceAbort(signal, live.pi.setup(request));
       if ("kind" in state) return this.failedBy(state, { session_id });
       if (req.sessionId !== void 0 && !known && req.readOnly === void 0 && !req.taskTypeExplicit) {
@@ -39049,7 +39082,7 @@ var PiRunner = class {
         prompt: req.prompt,
         taskType: req.effectiveTaskTypeDefault,
         firstTurn: req.sessionId === void 0,
-        skill,
+        skills: state.skills,
         digest: req.digest,
         jsonSchema: req.json?.schema
       });
@@ -39372,7 +39405,7 @@ async function shutdownAndExit() {
     await runner.shutdown();
     await new Promise((resolve) => setImmediate(resolve));
     const flushed = new Promise((resolve) => process.stdout.write("", resolve));
-    await Promise.race([flushed, (0, import_promises2.setTimeout)(FLUSH_MS)]);
+    await Promise.race([flushed, (0, import_promises3.setTimeout)(FLUSH_MS)]);
     process.exit(0);
   } catch (err) {
     process.stderr.write(`[pi-subagent] Shutdown error: ${String(err)}

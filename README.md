@@ -334,10 +334,12 @@ Only `prompt` is required.
 
 - `digest` (boolean): asks for a short list of findings with `file:line` and no
   copied file text.
-- `skill` (string): the pi skill to load. pi expands the skill itself, from its
-  own folders. It loads project skills only from a trusted project. An unknown
+- `skill` (string): one or more pi skills, separated by spaces or commas. The
+  server reads each skill file and puts it in the prompt as pi does, in the given
+  order. A name such as `plugin:name` also finds the skill `name`. pi finds skills
+  in its own folders, and project skills only in a trusted project. An unknown
   name gives `invalid_request` before any model call. The message starts with
-  `SKILL_NOT_FOUND` and lists the available skills.
+  `SKILL_NOT_FOUND`, names each missing skill and lists the available skills.
 - `json_schema` (object): the reply must be JSON that matches this schema, bare
   or in one code fence. The parsed value comes back in `structured_output`. A
   reply that fails the check gives `schema_mismatch`, and the session stays open
@@ -382,15 +384,24 @@ agy call the tool `pi_run` directly.
 
 | Command | Action |
 | --- | --- |
-| `/pi-subagent:pi [--digest] <task>` | Run `pi_run` with the default task type, read-write. No digest unless you pass `--digest`. |
-| `/pi-subagent:pi-search [--digest] <question>` | Run a read-only `search` turn and keep every source URL. No digest unless you pass `--digest`. |
-| `/pi-subagent:pi-review [/skill] [--no-digest] <target>` | Run a `review` turn with a shell. Digest on unless you pass `--no-digest`. |
+| `/pi-subagent:pi [/skill ...] [--digest] <task>` | Run `pi_run` with the default task type, read-write. No digest unless you pass `--digest`. |
+| `/pi-subagent:pi-search [/skill ...] [--digest] <question>` | Run a read-only `search` turn and keep every source URL. No digest unless you pass `--digest`. |
+| `/pi-subagent:pi-review [/skill ...] [--no-digest] <target>` | Run a `review` turn with a shell. Digest on unless you pass `--no-digest`. |
 | `/pi-subagent:pi-models` | List the live model IDs. |
 
 The three task commands also accept `--model <value>` and `--effort <level>`. The
 values go to `pi_run` as `model` and `thought_level`. If you repeat a flag, the
 last one counts. All three set `cwd` to the project root and `timeout_ms` to 20
 minutes.
+
+The three task commands pass the skills typed after the command to pi:
+
+- Claude Code loads typed skills itself and removes them from the arguments. A
+  hook runs a small Node script on each prompt. It names the typed skills.
+- A skill typed before the command stays with Claude.
+- With hooks turned off, name the skills in words.
+- Write a one-segment directory target with a final slash (`/tmp/`). Without it,
+  it reads as a skill.
 
 ### Examples
 
@@ -421,10 +432,15 @@ Claude says so if the reply names no source URL.
 /pi-subagent:pi-review /code-review --no-digest src/server.ts
 ```
 
-Claude passes only the name of the skill, and pi loads it. The command removes
-a plugin prefix, because pi knows skills by the bare name. With no skill, the
-command asks for a critique that lists verified bugs and risks, each with
-`file:line` evidence. Set `review_skill` to name a default skill. `--no-digest`
+Two skills, followed by pi in this order:
+
+```text
+/pi-review /kaizen /good-code src/a.ts
+```
+
+Claude passes only the names of the skills, and pi gets their text. With no
+skill, the command asks for a critique that lists verified bugs and risks, each
+with `file:line` evidence. Set `review_skill` to name a default skill. `--no-digest`
 keeps the full reasoning, which a digest would cut.
 
 The command sends `read_only: false`, so skills that run scripts or `git` work.
@@ -513,7 +529,7 @@ after a change, because the environment of the server is fixed when it starts.
 | `pi_cmd` | `PI_SUBAGENT_PI_CMD` | `["pi"]` | JSON array: the command that starts pi. The server adds its flags. The command must be able to read the server's directory, because pi loads an extension from it. A wrapper script must use `exec`, so that signals reach pi. |
 | `idle_processes` | `PI_SUBAGENT_IDLE_PROCESSES` | `1` | idle pi processes to keep per MCP server, an integer from 0 |
 | `idle_ms` | `PI_SUBAGENT_IDLE_MS` | `600000` | time until an idle process stops, an integer from 1 to 2147483647 |
-| `review_skill` | `PI_SUBAGENT_REVIEW_SKILL` | none | skill for calls with `task_type: "review"` that name none; later turns do not keep it. A name that pi cannot load gives `invalid_request`. |
+| `review_skill` | `PI_SUBAGENT_REVIEW_SKILL` | none | one or more skills for calls with `task_type: "review"` that name none; later turns do not keep it. A name that pi does not have gives `invalid_request`. |
 | `log_file` | `PI_SUBAGENT_LOG_FILE` | none | path of a JSON-lines log of starts, stops, durations and error codes. If it cannot be written, the server says so once on stderr. |
 
 ## Not in this version
